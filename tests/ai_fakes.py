@@ -14,17 +14,25 @@ from collections.abc import Mapping, Sequence
 
 from ff_tracker.exceptions import AIMemoryStoreError, AISummaryError
 from ff_tracker.models import (
+    AIChampionshipTake,
     AIProvenance,
     AISummary,
     AISummaryLeague,
+    AITeamLine,
     ChallengeResult,
     ChampionshipEntry,
     ChampionshipLeaderboard,
+    DivisionChampion,
     DivisionData,
     GameResult,
     Owner,
     PlayoffBracket,
     PlayoffMatchup,
+    PlayoffRound,
+    PlayoffSummary,
+    RegularSeasonSummary,
+    SeasonStructure,
+    SeasonSummary,
     TeamStats,
     WeeklyChallenge,
     WeeklyGameResult,
@@ -753,3 +761,144 @@ class FakeMemoryStore:
         if error is not None:
             raise error
         self.data = data
+
+
+SEASON_CHALLENGE_NAMES = (
+    "Most Points Overall",
+    "Most Points in One Game",
+    "Most Points in a Loss",
+    "Least Points in a Win",
+    "Closest Victory",
+)
+
+
+def make_season_summary(
+    divisions: Sequence[DivisionData] | None = None,
+    *,
+    championship: ChampionshipLeaderboard | None = None,
+    with_playoffs: bool = True,
+) -> SeasonSummary:
+    """A complete season summary built from the three-division fixture."""
+    divs = list(divisions) if divisions is not None else make_three_division_divisions(week=6)
+    structure = SeasonStructure(
+        regular_season_start=1,
+        regular_season_end=14,
+        playoff_start=15,
+        playoff_end=16,
+        championship_week=17,
+        playoff_rounds=2,
+        playoff_round_length=1,
+    )
+
+    champions = []
+    for division in divs:
+        top = max(division.teams, key=lambda team: (team.wins, team.points_for))
+        champions.append(
+            DivisionChampion(
+                division_name=division.name,
+                team_name=top.name,
+                owner_name=top.owner.full_name,
+                wins=top.wins,
+                losses=top.losses,
+                points_for=top.points_for,
+                points_against=top.points_against,
+                final_rank=1,
+            )
+        )
+
+    playoffs = None
+    if with_playoffs:
+        semifinals = PlayoffRound(
+            round_name="Semifinals",
+            week=15,
+            division_brackets=tuple(
+                PlayoffBracket(
+                    round="Semifinals",
+                    week=15,
+                    division_name=division.name,
+                    matchups=list(make_playoff_bracket(division=division.name).matchups),
+                )
+                for division in divs
+            ),
+        )
+        finals = PlayoffRound(
+            round_name="Finals",
+            week=16,
+            division_brackets=tuple(
+                PlayoffBracket(
+                    round="Finals",
+                    week=16,
+                    division_name=division.name,
+                    matchups=[
+                        PlayoffMatchup(
+                            matchup_id=f"{division.name}-final",
+                            round_name="Finals",
+                            seed1=1,
+                            team1_name=champion.team_name,
+                            owner1_name=champion.owner_name,
+                            score1=140.0,
+                            seed2=2,
+                            team2_name=division.teams[1].name,
+                            owner2_name=division.teams[1].owner.full_name,
+                            score2=120.0,
+                            winner_name=champion.team_name,
+                            winner_seed=1,
+                            division_name=division.name,
+                        )
+                    ],
+                )
+                for division, champion in zip(divs, champions)
+            ),
+        )
+        playoffs = PlayoffSummary(structure=structure, rounds=(semifinals, finals))
+
+    return SeasonSummary(
+        year=2026,
+        generated_at="2026-12-29T05:00:00Z",
+        structure=structure,
+        regular_season=RegularSeasonSummary(
+            structure=structure,
+            division_champions=tuple(champions),
+            final_standings=tuple(divs),
+        ),
+        season_challenges=tuple(
+            make_season_challenge(
+                name,
+                winner=champions[index % len(champions)].team_name,
+                division=divs[index % len(divs)].name,
+            )
+            for index, name in enumerate(SEASON_CHALLENGE_NAMES)
+        ),
+        playoffs=playoffs,
+        championship=championship if championship is not None else make_championship(),
+    )
+
+
+def make_championship_take(
+    *,
+    headline: str = "The whole thing came down to Monday night",
+    paragraphs: Sequence[str] | None = None,
+    bullets: Sequence[str] | None = None,
+    season_note: str = "That is the year.",
+    truncated: bool = False,
+) -> AIChampionshipTake:
+    """A valid championship take with one paragraph unless told otherwise."""
+    return AIChampionshipTake(
+        headline=headline,
+        paragraphs=list(paragraphs)
+        if paragraphs is not None
+        else ["Butt Fumble posted 155.20 and nobody could answer it."],
+        bullets=list(bullets) if bullets is not None else ["Second place was 15.15 back"],
+        season_note=season_note,
+        provenance=AIProvenance(
+            model="deepseek-v4.1-flash",
+            prompt_sha="9f2c1ab4e7d0",
+            generated_at="2026-12-29T05:03:11Z",
+            truncated=truncated,
+        ),
+    )
+
+
+def make_team_line(league: str, team: str, line: str) -> AITeamLine:
+    """One team's season line."""
+    return AITeamLine(league=league, team=team, line=line)

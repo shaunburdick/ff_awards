@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -33,9 +34,13 @@ from .cli_utils import (
     parse_league_ids_from_arg,
     setup_logging,
 )
-from .config import create_config
+from .config import create_config, load_ai_summary_config
 from .display.factory import create_season_recap_formatter
 from .exceptions import FFTrackerError, SeasonIncompleteError
+from .models import AIRecapResult, AISummaryUnavailable
+from .services.ai_client import OpenAICompatibleClient
+from .services.ai_memory import GistMemoryStore, MemorySession
+from .services.ai_summary_service import AISummaryService
 from .services.season_recap_service import SeasonRecapService
 
 # Logger for this module
@@ -260,6 +265,25 @@ def main() -> int:
         # Parse format arguments
         format_args_dict = parse_format_args(args.format_args or [])
 
+        # AI narrative: one call before rendering, so every format embeds the
+        # same text. The recap reads the weekly archive and never writes it.
+        ai_config = load_ai_summary_config(args.env_file)
+        ai_summary: AIRecapResult | None = None
+        if ai_config.enabled:
+            memory = ai_config.memory
+            session: MemorySession | None = None
+            if memory is not None:
+                session = MemorySession(memory, season_summary.year, None, GistMemoryStore(memory))
+            ai_summary = AISummaryService(
+                ai_config, OpenAICompatibleClient(ai_config), session
+            ).generate_recap(season_summary)
+            in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+            if isinstance(ai_summary, AISummaryUnavailable) and in_actions:
+                print(f"::warning::{ai_summary.notice}")
+            if session is not None and in_actions:
+                for line in session.warnings:
+                    print(f"::warning::{line}")
+
         logger.info("✅ Season summary generated successfully")
         logger.info(f"   Year: {season_summary.year}")
         logger.info(f"   Divisions: {season_summary.total_divisions}")
@@ -282,7 +306,7 @@ def main() -> int:
                     formatter = create_season_recap_formatter(format_name, config.year, merged_args)
 
                     # Generate output
-                    output = formatter.format(season_summary)
+                    output = formatter.format(season_summary, ai_summary)
 
                     # Write to file
                     file_ext = {
@@ -312,7 +336,7 @@ def main() -> int:
             formatter = create_season_recap_formatter(args.format, config.year, merged_args)
 
             # Generate and print output
-            output = formatter.format(season_summary)
+            output = formatter.format(season_summary, ai_summary)
             print(output)
 
         except ValueError as e:

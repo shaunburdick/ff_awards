@@ -213,9 +213,9 @@ def build_digest(
         week=current_week,
         mode=mode,
         leagues=leagues,
-        overall_standings=_overall_standings(divisions),
+        overall_standings=overall_standings_rows(divisions),
         weekly_extremes=_weekly_extremes(divisions, mode),
-        season_challenges=_season_challenges(challenges, historical=playoff_only),
+        season_challenges=season_challenge_rows(challenges, historical=playoff_only),
         playoffs=_playoff_round(divisions) if mode == MODE_PLAYOFFS else None,
         championship=_championship_digest(championship) if championship else None,
     )
@@ -247,7 +247,7 @@ def _derive_mode(
     return MODE_REGULAR
 
 
-def _overall_standings(divisions: Sequence[DivisionData]) -> list[AIOverallStandingRow] | None:
+def overall_standings_rows(divisions: Sequence[DivisionData]) -> list[AIOverallStandingRow] | None:
     """
     Every team in every division in the console's own order (FR-012).
 
@@ -314,7 +314,7 @@ def _league_digest(
 
     # One ranking, used twice: the standings key and the anchor the history's
     # newest week copies verbatim (FR-011), so the two cannot disagree.
-    rows = _standings_rows(division)
+    rows = standings_rows(division)
     standings = [] if in_championship else rows
     # The bracket (playoffs) and the leaderboard (championship) are those modes'
     # matchup sections; the formatters show no weekly team material there.
@@ -344,7 +344,7 @@ def _weeks_remaining(division: DivisionData, current_week: int | None) -> int | 
     return max(0, division.reg_season_count - current_week)
 
 
-def _standings_rows(division: DivisionData) -> list[AIStandingsRow]:
+def standings_rows(division: DivisionData) -> list[AIStandingsRow]:
     """Rank teams exactly as the formatters do: wins, then points for."""
     ordered = rank_overall_teams([division])
     return [
@@ -416,7 +416,7 @@ def _weekly_challenge_rows(
     ]
 
 
-def _season_challenges(
+def season_challenge_rows(
     challenges: Sequence[ChallengeResult], historical: bool
 ) -> list[AISeasonChallenge]:
     """The five season-long leaders, marked historical once the regular season ended."""

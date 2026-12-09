@@ -10,7 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..models import (
-    AISummaryResult,
+    AIChampionshipTake,
+    AIReportNarrative,
     AISummaryUnavailable,
     ChallengeResult,
     ChampionshipLeaderboard,
@@ -50,7 +51,7 @@ class MarkdownFormatter(BaseFormatter):
         current_week: int | None = None,
         championship: ChampionshipLeaderboard | None = None,
         championship_rosters: Sequence[ChampionshipRoster] | None = None,
-        ai_summary: AISummaryResult | None = None,
+        ai_summary: AIReportNarrative | None = None,
     ) -> str:
         """Format complete output for Markdown display."""
         # Get format arguments
@@ -209,7 +210,7 @@ class MarkdownFormatter(BaseFormatter):
 
         return "\n".join(output_lines)
 
-    def _format_ai_summary(self, ai_summary: AISummaryResult) -> str:
+    def _format_ai_summary(self, ai_summary: AIReportNarrative) -> str:
         """Format the AI section, or the notice that stands in for it."""
         if isinstance(ai_summary, AISummaryUnavailable):
             return f"_{ai_summary.notice}_"
@@ -220,12 +221,16 @@ class MarkdownFormatter(BaseFormatter):
             f"**{ai_summary.headline}**",
             "",
         ]
-        for league in ai_summary.leagues:
-            lines.append(f"### {league.league}")
-            lines.append("")
-            lines.extend(f"{paragraph}\n" for paragraph in league.paragraphs)
-            lines.extend(f"- {bullet}" for bullet in league.bullets)
-            lines.append("")
+        if isinstance(ai_summary, AIChampionshipTake):
+            lines.extend(f"{paragraph}\n" for paragraph in ai_summary.paragraphs)
+            lines.extend(f"- {bullet}" for bullet in ai_summary.bullets)
+        else:
+            for league in ai_summary.leagues:
+                lines.append(f"### {league.league}")
+                lines.append("")
+                lines.extend(f"{paragraph}\n" for paragraph in league.paragraphs)
+                lines.extend(f"- {bullet}" for bullet in league.bullets)
+                lines.append("")
 
         lines.append(ai_summary.season_note)
         lines.append("")

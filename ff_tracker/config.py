@@ -211,6 +211,9 @@ DEFAULT_AI_BASE_URL = "https://opencode.ai/inference/openai/v1"
 DEFAULT_AI_MODEL = "deepseek-v4.1-flash"
 DEFAULT_AI_TIMEOUT = 120
 DEFAULT_AI_MAX_TOKENS = 8000
+# The recap's one reply holds an overview, every division and a line per team;
+# at 30 teams the weekly budget is too tight once reasoning is added.
+DEFAULT_AI_RECAP_MAX_TOKENS = 16000
 DEFAULT_AI_MAX_PROMPT_CHARS = 8000
 
 _AI_BOOL_VALUES = {"true", "1", "yes", "on", "false", "0", "no", "off"}
@@ -256,9 +259,9 @@ class AISummaryConfig:
     Optional AI narrative settings, loaded beside ``FFTrackerConfig``.
 
     They are not part of ``FFTrackerConfig`` on purpose: ``create_config``
-    serves three CLIs and the feature covers ``ff-tracker`` only, so a malformed
-    ``AI_SUMMARY_*`` variable must not break the championship or season-recap
-    scripts.
+    serves three CLIs, and keeping the narrative settings separate means the
+    ESPN config never depends on them and a malformed ``AI_SUMMARY_*`` value
+    cannot break a report the feature has no effect on.
     """
 
     enabled: bool = False
@@ -272,6 +275,10 @@ class AISummaryConfig:
     reasoning_effort: str | None = None
     max_prompt_chars: int = DEFAULT_AI_MAX_PROMPT_CHARS
     user_prompt: str = ""
+    # Appended after user_prompt, for the two end-of-season reports only (FR-010).
+    recap_user_prompt: str = ""
+    # The recap's reply budget: one reply holds an overview and a line per team.
+    recap_max_tokens: int = DEFAULT_AI_RECAP_MAX_TOKENS
     # None means "no store call, no block, no memory provenance fields".
     memory: AIMemoryConfig | None = None
 
@@ -305,6 +312,11 @@ class AISummaryConfig:
                 f"AI_SUMMARY_MAX_TOKENS must be a positive integer, got: {self.max_tokens}"
             )
 
+        if self.recap_max_tokens <= 0:
+            raise ConfigurationError(
+                f"AI_RECAP_MAX_TOKENS must be a positive integer, got: {self.recap_max_tokens}"
+            )
+
         if self.reasoning_effort is not None:
             normalised = self.reasoning_effort.strip().lower()
             if normalised and normalised not in AI_REASONING_EFFORTS:
@@ -325,6 +337,12 @@ class AISummaryConfig:
         if len(self.user_prompt) > self.max_prompt_chars:
             raise ConfigurationError(
                 f"AI_SUMMARY_USER_PROMPT is {len(self.user_prompt)} characters, "
+                f"longer than AI_SUMMARY_MAX_PROMPT_CHARS={self.max_prompt_chars}"
+            )
+
+        if len(self.recap_user_prompt) > self.max_prompt_chars:
+            raise ConfigurationError(
+                f"AI_RECAP_USER_PROMPT is {len(self.recap_user_prompt)} characters, "
                 f"longer than AI_SUMMARY_MAX_PROMPT_CHARS={self.max_prompt_chars}"
             )
 
@@ -391,6 +409,9 @@ def load_ai_summary_config(env_file: str | Path | None = None) -> AISummaryConfi
     max_tokens = _parse_positive_int(
         "AI_SUMMARY_MAX_TOKENS", os.getenv("AI_SUMMARY_MAX_TOKENS", ""), DEFAULT_AI_MAX_TOKENS
     )
+    recap_max_tokens = _parse_positive_int(
+        "AI_RECAP_MAX_TOKENS", os.getenv("AI_RECAP_MAX_TOKENS", ""), DEFAULT_AI_RECAP_MAX_TOKENS
+    )
     max_prompt_chars = _parse_positive_int(
         "AI_SUMMARY_MAX_PROMPT_CHARS",
         os.getenv("AI_SUMMARY_MAX_PROMPT_CHARS", ""),
@@ -401,6 +422,7 @@ def load_ai_summary_config(env_file: str | Path | None = None) -> AISummaryConfi
     model = os.getenv("AI_SUMMARY_MODEL", "").strip() or DEFAULT_AI_MODEL
     reasoning_effort = os.getenv("AI_SUMMARY_REASONING_EFFORT", "").strip().lower() or None
     user_prompt = os.getenv("AI_SUMMARY_USER_PROMPT", "").replace("\r\n", "\n").strip()
+    recap_user_prompt = os.getenv("AI_RECAP_USER_PROMPT", "").replace("\r\n", "\n").strip()
 
     return AISummaryConfig(
         enabled=enabled,
@@ -412,6 +434,8 @@ def load_ai_summary_config(env_file: str | Path | None = None) -> AISummaryConfi
         reasoning_effort=reasoning_effort,
         max_prompt_chars=max_prompt_chars,
         user_prompt=user_prompt,
+        recap_user_prompt=recap_user_prompt,
+        recap_max_tokens=recap_max_tokens,
         memory=_parse_memory_config(timeout),
     )
 

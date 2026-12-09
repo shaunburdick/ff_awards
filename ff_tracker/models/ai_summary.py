@@ -25,6 +25,11 @@ MEMORY_WRITE_SKIPPED = "skipped"
 MEMORY_READ_STATUSES = (MEMORY_READ_OK, MEMORY_READ_NONE, MEMORY_READ_FAILED)
 MEMORY_WRITE_STATUSES = (MEMORY_WRITE_OK, MEMORY_WRITE_FAILED, MEMORY_WRITE_SKIPPED)
 
+# FR-016's per-team block: rendered, or dropped after its one retry.
+TEAM_LINES_RENDERED = "rendered"
+TEAM_LINES_DROPPED = "dropped"
+TEAM_LINES_STATUSES = (TEAM_LINES_RENDERED, TEAM_LINES_DROPPED)
+
 
 @dataclass(frozen=True)
 class AISummaryLeague:
@@ -73,10 +78,14 @@ class AIProvenance:
     # Distinct weeks every league's history block carried, unioned (FR-011).
     history_weeks: int = 0
     # FR-014's three memory fields: all set when memory is on, all absent when
-    # it is off, and never on the notice path.
+    # it is off, and never on the notice path. The season recap reads without
+    # writing, so it sets read and weeks and leaves write None (FR-016).
     memory_read: str | None = None
     memory_write: str | None = None
     memory_weeks: list[int] | None = None
+    # "rendered" | "dropped" in the season recap only: whether the per-team
+    # block survived its one retry (FR-016).
+    team_lines: str | None = None
 
     def __post_init__(self) -> None:
         """Validate provenance after construction."""
@@ -101,17 +110,25 @@ class AIProvenance:
                 f"Provenance history weeks cannot be negative: {self.history_weeks}"
             )
 
+        if self.team_lines is not None and self.team_lines not in TEAM_LINES_STATUSES:
+            raise DataValidationError(
+                f"Provenance team_lines must be one of "
+                f"{'|'.join(TEAM_LINES_STATUSES)} or absent: {self.team_lines}"
+            )
+
         self._validate_memory()
 
     def _validate_memory(self) -> None:
-        """Validate the memory trio: all absent, or all set against FR-014's vocabularies."""
+        """Validate the memory fields against FR-014's vocabularies."""
         read, write, weeks = self.memory_read, self.memory_write, self.memory_weeks
         if read is None and write is None and weeks is None:
             return
 
-        if read is None or write is None or weeks is None:
+        # A read alone is the season recap's shape (FR-016); a write without a
+        # read never happens, because a failed read suppresses it.
+        if read is None or weeks is None:
             raise DataValidationError(
-                "Provenance memory fields must be all set or all absent: "
+                "Provenance memory_read and memory_weeks must be set together: "
                 f"read={read!r}, write={write!r}, weeks={weeks!r}"
             )
 
@@ -120,7 +137,7 @@ class AIProvenance:
                 f"Provenance memory_read must be one of {'|'.join(MEMORY_READ_STATUSES)}: {read}"
             )
 
-        if write not in MEMORY_WRITE_STATUSES:
+        if write is not None and write not in MEMORY_WRITE_STATUSES:
             raise DataValidationError(
                 f"Provenance memory_write must be one of {'|'.join(MEMORY_WRITE_STATUSES)}: {write}"
             )
@@ -161,6 +178,96 @@ class AISummary:
 
 
 @dataclass(frozen=True)
+class AIChampionshipTake:
+    """
+    The championship report's narrative: one flat take, no league sections.
+
+    The report is a free-for-all between the division winners, so there is
+    nothing to split per division and nothing to match (FR-015).
+    """
+
+    headline: str
+    paragraphs: list[str]
+    bullets: list[str]
+    season_note: str
+    provenance: AIProvenance
+
+    def __post_init__(self) -> None:
+        """Validate the take after construction."""
+        if not self.headline.strip():
+            raise DataValidationError("Headline cannot be empty")
+
+        if not self.paragraphs:
+            raise DataValidationError("Championship take must contain at least one paragraph")
+
+        for paragraph in self.paragraphs:
+            if not paragraph.split():
+                raise DataValidationError("Paragraph must contain at least one word")
+
+        for bullet in self.bullets:
+            if not bullet.strip():
+                raise DataValidationError("Bullet cannot be empty")
+
+        if not self.season_note.strip():
+            raise DataValidationError("Season note cannot be empty")
+
+
+@dataclass(frozen=True)
+class AITeamLine:
+    """One team's season, in a sentence or two (FR-016)."""
+
+    league: str
+    team: str
+    line: str
+
+    def __post_init__(self) -> None:
+        """Validate the line after construction."""
+        if not self.league.strip():
+            raise DataValidationError("Team line league cannot be empty")
+
+        if not self.team.strip():
+            raise DataValidationError("Team line team cannot be empty")
+
+        if not self.line.strip():
+            raise DataValidationError("Team line cannot be empty")
+
+
+@dataclass(frozen=True)
+class AIRecapTake:
+    """
+    The season recap's narrative: overview, divisions, and a line per team.
+
+    ``teams`` may be empty, and only then does provenance say the block was
+    dropped: the recap still ships (FR-016).
+    """
+
+    headline: str
+    overview: list[str]
+    leagues: list[AISummaryLeague]
+    teams: list[AITeamLine]
+    season_note: str
+    provenance: AIProvenance
+
+    def __post_init__(self) -> None:
+        """Validate the recap after construction."""
+        if not self.headline.strip():
+            raise DataValidationError("Headline cannot be empty")
+
+        if not self.overview:
+            raise DataValidationError("Recap must contain at least one overview paragraph")
+
+        for paragraph in self.overview:
+            if not paragraph.split():
+                raise DataValidationError("Overview paragraph must contain at least one word")
+
+        if not self.leagues:
+            raise DataValidationError("Recap must contain at least one league")
+
+        if not self.season_note.strip():
+            raise DataValidationError("Season note cannot be empty")
+
+
+@dataclass(frozen=True)
 class AISummaryUnavailable:
     """
     The narrative could not be produced; the report ships without it.
@@ -184,3 +291,7 @@ class AISummaryUnavailable:
 
 # Runtime alias, so typing.Union rather than ``X | Y`` (Python 3.9 target).
 AISummaryResult = Union[AISummary, AISummaryUnavailable]
+# The weekly and championship formatters render whichever take their report has.
+AIReportNarrative = Union[AISummary, AIChampionshipTake, AISummaryUnavailable]
+# The season recap's formatters render its own extended take.
+AIRecapResult = Union[AIRecapTake, AISummaryUnavailable]

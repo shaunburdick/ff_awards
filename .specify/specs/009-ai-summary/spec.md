@@ -1,14 +1,14 @@
 # Feature: AI Summary (Commissioner's Take)
 
 > **Spec ID**: 009
-> **Status**: Draft — two phases (season history, league-wide view, memory), owner-approved shape
+> **Status**: Draft — three delivery phases (season history, memory, end-of-season narratives), owner-approved shape
 > **Created**: 2026-10-21
-> **Last Updated**: 2026-10-28
-> **Version**: 0.29
+> **Last Updated**: 2026-12-09
+> **Version**: 0.31
 
 ## Overview
 
-The weekly report (`ff-tracker`) currently renders deterministic facts only. This feature adds an optional, AI-written narrative — a "commissioner's take" — as an additional section inside the existing weekly report, in all five output formats. It is not a new CLI and not a new format.
+The three reports — `ff-tracker`, `ff-championship` and `ff-season-recap` — currently render deterministic facts only. This feature adds an optional, AI-written narrative — a "commissioner's take" — as an additional section inside each existing report, in all five output formats: a weekly take, a championship recap of the final week, and an end-of-season retrospective that also says how every team's season went. It is not a new CLI and not a new format.
 
 The narrative is generated text and is labelled as such everywhere it appears. If it cannot be generated, the report ships without it and says so. Nothing in the existing deterministic sections changes.
 
@@ -20,6 +20,8 @@ With the memory store enabled, each published summary is also appended, verbatim
 
 The weekly report tells a commissioner what happened but not how to talk about it. Writing the weekly blurb by hand is the last manual step before the report goes out, and it is skipped when the week is busy. A generated narrative is worth having even though it is imperfect: the alternatives are a hand-written paragraph or no paragraph at all. The narrative must never be able to stop the report.
 
+The same gap is wider at the two moments a league actually stops to read: the championship report and the end-of-season recap are long tables of results, and the one thing missing from both is somebody saying what they meant. A Week 17 recap and a year-end retrospective are also the two reports nobody re-runs, so an unwritten blurb there is simply lost. They need the same voice, the same switch and the same "the report ships regardless" guarantee the weekly take already has.
+
 Two gaps make the take thinner than it should be. It sees one week: it cannot say a team has climbed from sixth to second since Week 3, that two managers have split six meetings, or that a league's scoring is falling — all of that is already in the games the report loads and is thrown away before the prompt is built. And it starts from nothing every Tuesday, so the running jokes and storylines a commissioner would carry week to week have to be reintroduced each time. The first gap is in the data the narrative is given. The second needs somewhere to keep what the tool published last week.
 
 ---
@@ -27,6 +29,8 @@ Two gaps make the take thinner than it should be. It sees one week: it cannot sa
 ## Done when
 
 `ff-tracker` with the feature enabled renders a labelled AI section whose prose can cite this season's earlier weeks and speak to the whole setup across divisions, and with the memory store also enabled a second run for the same week leaves one memory entry for that week rather than two — while a run where the provider or the store fails still produces the full deterministic report plus a visible notice or warning, exit code 0.
+
+The same switch also puts a labelled take in `ff-championship` (a flat recap of the Week 17 scoring race between the division winners) and in `ff-season-recap` (a retrospective that carries one sentence or two on every team in the setup), each in all five formats, each from one provider call, each shipping its full deterministic report with a notice or warning when the narrative fails.
 
 ---
 
@@ -42,6 +46,8 @@ This amendment carries two phases. They are specced together, approved together,
 
 **Neither phase** changes section order, any format's shape, the notice path, or a deterministic value; FR-005 states where they land instead.
 
+**Phase 3 — the two end-of-season reports (FR-015, FR-016).** One switch, one voice, two new surfaces: `ff-championship` adds a single flat take over the Week 17 free-for-all between division winners — no per-division sections and no Week 16 finals, which the weekly report already prints — and `ff-season-recap` adds an overview and a line per team, rendered at the top of the report. The recap reads the weekly archive when memory is on and never writes it. Phase 3 depends on nothing Phase 1 or 2 changes about the prompt contract, and with the feature off both CLIs produce byte-identical output to today's.
+
 ---
 
 ## Functional Requirements
@@ -50,12 +56,12 @@ This amendment carries two phases. They are specced together, approved together,
 
 - The feature is off unless `AI_SUMMARY_ENABLED` is true. With the feature off there is no HTTP call, no section, no notice, no warning, and the output is unchanged from the current report.
 - A configured API key does not turn the feature on.
-- The feature covers the weekly report CLI only (`ff-tracker`), in regular, playoff (Weeks 15–16) and championship (Week 17) modes. It does not cover `ff-championship` or `ff-season-recap`.
-- When on, the narrative is generated once per report execution, before rendering, and the same narrative is embedded in every format the run produces (single format or `--output-dir`). One run is **at most two attempts, one logical call**, regardless of league count and format count (FR-003).
+- The feature covers all three report CLIs: `ff-tracker` in regular, playoff (Weeks 15–16) and championship (Week 17) modes (FR-002), `ff-championship`'s leaderboard mode (FR-015), and `ff-season-recap` (FR-016). `ff-championship --mode check-rosters` and `--mode validate` render no report and get no narrative.
+- When on, the narrative is generated once per report execution, before rendering, and the same narrative is embedded in every format the run produces (single format or `--output-dir`). One CLI run is **at most two attempts, one logical call**, regardless of league count and format count (FR-003).
 
 ### FR-002 — Payload
 
-The digest sent to the provider is built from the domain models (`DivisionData`, weekly challenges, season challenges, championship leaderboard where present), not from the JSON formatter's output. It carries, per league:
+The weekly report's digest is built from the domain models (`DivisionData`, weekly challenges, season challenges, championship leaderboard where present), not from the JSON formatter's output. The two end-of-season reports have their own digests, defined in FR-015 and FR-016; the rule that a digest carries no league IDs, no ESPN credentials and no API key holds for all three. It carries, per league:
 
 - league name, team count, current week, and weeks remaining in the regular season (`reg_season_count - current_week`, never below zero). `weeks_remaining` is `null` when either input is unknown: the current week is unknown, or `DivisionData.reg_season_count` is `None` — it is `int | None` on that model already, populated from the ESPN `League` settings;
 - standings: rank, team name, owner name, record, points for, points against, and a `playoff_status` field reporting whether the team is **currently inside the top four by record**, with points for as the tiebreaker, using the values `in_playoff_position` or `outside_playoff_position`. The field states a position, not a fate — being outside the top four in Week 6 is not elimination — and the digest states that explicitly in a `standings_note`: *"playoff_status is the current position against the top-four cutoff only; it is not a final outcome."* The note is a requirement, not a convenience, because a live run paraphrased a bare status into "eliminated anyway". The JSON formatter emits the same two values (PR #7 landed in `9ecec3a`), so the two wordings agree and this requirement does not depend on it;
@@ -70,6 +76,8 @@ The digest sent to the provider is built from the domain models (`DivisionData`,
 
 The digest contains no league IDs, no ESPN credentials and no API key.
 
+None of the three digests carries a player name, a lineup or a projection: the narrative talks about teams, owners, records and scores.
+
 Across divisions, it also carries the league-wide view of FR-012 — `overall_standings` and `weekly_extremes` — which is the only material in the digest addressed to the whole setup rather than one table.
 
 With memory on, the prompt carries one more block (FR-014 states its contents exactly): the season's archive of published summaries. That block is appended to the system prompt rather than to the digest, so the digest's key set is the same whether memory is on or off.
@@ -79,14 +87,17 @@ With memory on, the prompt carries one more block (FR-014 states its contents ex
 - One OpenAI-compatible Chat Completions call to `<AI_SUMMARY_BASE_URL>/chat/completions` with `Authorization: Bearer <AI_SUMMARY_API_KEY>`.
 - Memory is written from the narrative this call returns (FR-014): no extra call exists for it and no second model. One run is one logical provider call with memory on or off — at most the two attempts this FR allows below.
 - `max_tokens` is sent from `AI_SUMMARY_MAX_TOKENS` (default 8000), never hard-coded. Budget and model belong together: on the real three-league digest of 5,158 prompt tokens, `glm-5.3-flash` at 8000 spent the whole budget on reasoning and returned `content: null` with `finish_reason: length`, which is the FR-006 truncation failure — a provider-side truncation, not a configuration error.
+- `ff-season-recap` sends `AI_RECAP_MAX_TOKENS` (default 16000) instead, because one reply holds the overview, every division and a line for every team; `ff-championship` sends `AI_SUMMARY_MAX_TOKENS` because its one take is no longer than a weekly section.
 - `reasoning_effort` is sent only when `AI_SUMMARY_REASONING_EFFORT` is set, carrying that value. Unset or empty omits the key entirely; it is never sent as `null` or empty. This is a non-standard OpenAI-compatible extension: an endpoint may ignore it, and ignoring it must not be treated as a failure (measured: `glm-5.3-flash` honours it — 0 reasoning tokens, 10.7 s — while `deepseek-v4.1-flash` gains nothing from it, reasoning rising to 4,912 tokens and running slower).
 - The socket read is bounded by `AI_SUMMARY_TIMEOUT` seconds. That is a per-operation bound, not a wall-clock deadline: a provider that trickles bytes can outlive it, and no total time budget is guaranteed, so a pathologically slow provider may exceed the configured value. No streaming.
-- The system prompt names the exact league count and lists the league names verbatim, instructing exactly that many `leagues` entries and no others. A live run returned four sections for three leagues, so the count and the names are stated rather than left implicit.
+- For a report with league sections — the weekly report and the recap — the system prompt names the exact league count and lists the league names verbatim, instructing exactly that many `leagues` entries and no others. A live run returned four sections for three leagues, so the count and the names are stated rather than left implicit. The championship report has no such scope, and its prompt asks for one section instead.
 - With memory on, that same prompt carries the archive block (FR-014) and states the two rules FR-004 applies to it — quotation and continuation. Neither is a shape the model must return: memory asks nothing of the response at all.
-- **At most one retry, and only for a contract failure** — malformed JSON, wrong shape, a league count or name mismatch, or an empty required field, which are sampling noise. There is no retry for HTTP 4xx/5xx (a 410 will not change), a transport error, a timeout, or `finish_reason == "length"` (the budget is fixed, so a second attempt fails identically at the same cost). A malformed or absent `memory` array is not a contract failure and never spends this retry (FR-004). The retry reuses the same prompt and payload: no prompt mutation, no model change, no budget change between attempts. A second contract failure is the ordinary FR-006 outcome. Worst case is two attempts and roughly two socket-read timeouts.
+- **At most one retry, and only for a contract failure** — malformed JSON, wrong shape, a league count or name mismatch, or an empty required field, which are sampling noise. There is no retry for HTTP 4xx/5xx (a 410 will not change), a transport error, a timeout, or `finish_reason == "length"` (the budget is fixed, so a second attempt fails identically at the same cost). A malformed or absent `memory` array is not a contract failure and never spends this retry (FR-004). The retry reuses the same prompt and payload: no prompt mutation, no model change, no budget change between attempts. A second contract failure is the ordinary FR-006 outcome. The recap's per-team incompleteness spends this same single retry and, on a second failure, drops the team block instead of the narrative (FR-016). Worst case is two attempts and roughly two socket-read timeouts.
 - The response must parse directly as JSON matching the contract in FR-004. Fenced, prefixed or otherwise non-JSON responses are contract failures, not parsed leniently.
 
 ### FR-004 — Narrative contract
+
+The contract below is the weekly report's. `ff-championship` keeps its prose rules but has no per-league sections at all (FR-015), and `ff-season-recap` extends it with an overview and a line per team (FR-016). The structural normalisation method — whole bullets, whole paragraphs, whole words, no sentence detection — applies to all three, and league matching applies wherever a report has league sections.
 
 Response shape:
 
@@ -105,7 +116,7 @@ Response shape:
 - League matching is a **total order**, applied once per response:
   1. If every league name matches exactly one entry and every entry matches exactly one league (after `strip().casefold()` equality), map by name. Response order is irrelevant.
   2. Otherwise, if the entry count equals the league count, map by position in digest order, and render every heading from our own league names — never from the response. A stray, renamed or duplicated entry at equal counts lands here and renders. Response order is expected to follow the digest order: (1) does not depend on it and (2) is defined by it.
-  3. Otherwise — the counts differ and (1) did not resolve — the response is a contract failure: the section is not rendered, wholly or partially.
+  3. Otherwise — the counts differ and (1) did not resolve — the response is a contract failure: the section is not rendered, wholly or partially. FR-016's per-team block is the one exception, and it is decided after the divisions have matched.
 - Voice: a commissioner addressing the league — direct, dry, allowed to be wry, no invented statistics and no claims about players or teams absent from the digest. Backward references are the one bounded exception, stated below.
 - The section is labelled in every format as AI-generated. It is never presented as fact-checked or as a league record. No requirement verifies that its claims are true; only the shape and league matching are validated.
 - The narrative may not be used to compute, alter or replace any deterministic value.
@@ -146,7 +157,19 @@ There is no sentence detection anywhere in this path: initials in names (`J.J. S
 
 The section appears **after the weekly highlights and before the season-long challenges**, in every format that has a position; JSON keeps `ai_summary` as a top-level key and does not move. Report order in the positioned formats: `header → weekly highlights → Commissioner's Take → season-long challenges → per-league standings → overall top teams → game data`. No existing section changes its content or its order relative to the others.
 
-**Season history and memory touch none of this.** Both are prompt input: the section's position, its heading, its per-format shape, the notice path and every deterministic section are exactly as in the table below whether history and memory are absent, present, or failing. The only output-visible effect of either phase is four JSON `provenance` fields in FR-008 — `history_weeks` from Phase 1, and `memory_read`, `memory_write` and `memory_weeks` from Phase 2 — and nothing else; all four appear only when a narrative renders, so the notice path carries none of them. The AC-001 and AC-018 assertions stand unmodified. If a later plan proposes rendering a history table or a "what I said last week" line, that is a new requirement, not an implementation detail of this one.
+**In the two end-of-season reports.** `ff-championship` passes the weekly formatters an empty league list, so the section lands after the championship leaderboard and before the (absent) weekly highlights — the same code path and no new position rule. Its body is flat, in all five formats: heading, headline, paragraphs, `•` bullets and season note, with no per-division headings, because the report it accompanies is one ranked list. `ff-season-recap` has its own five formatters and puts the section **at the top**: after the header and any note, before the regular-season section. Its shape, per format:
+
+| Format | Shape |
+|---|---|
+| console | `🤖 COMMISSIONER'S TAKE (AI-GENERATED)` header, headline, overview paragraphs, a subsection per division with paragraphs and `•` bullets, a `TEAM BY TEAM` block with one `• <team>: <line>` row per team, season note, `Generated by <model> · AI-generated text` |
+| sheets | `AI SUMMARY (AI-GENERATED)` row, `HEADLINE:` row, one row per overview paragraph, `LEAGUE:` rows and their paragraphs and `- ` bullets, `TEAM:` rows as `<team>: <line>`, attribution row |
+| email | section with heading, AI-generated marker, `<p>` overview paragraphs, `<ul>` bullets, a per-team list under its division, attribution line; HTML-escaped, with team names wrapped by the rule below |
+| json | top-level `ai_summary` key, object in FR-016 |
+| markdown | `## 🤖 Commissioner's Take (AI-generated)`, overview paragraphs, `### <league>` with paragraphs and `- ` bullets, `### Team by team` with `- **<team>** — <line>`, italic attribution line |
+
+The notice takes the same position on failure, in all five. The email team-name rule below applies to the recap's text unchanged.
+
+**Season history and memory touch none of this.** Both are prompt input: the section's position, its heading, its per-format shape, the notice path and every deterministic section are exactly as in the table below whether history and memory are absent, present, or failing. The only output-visible effect of either phase is four JSON `provenance` fields in FR-008 — `history_weeks` from Phase 1, and `memory_read`, `memory_write` and `memory_weeks` from Phase 2 — and nothing else; all four appear only when a narrative renders, so the notice path carries none of them. Phase 3's `team_lines` is its own field (FR-008, FR-016). The AC-001 and AC-018 assertions stand unmodified. If a later plan proposes rendering a history table or a "what I said last week" line, that is a new requirement, not an implementation detail of this one.
 
 | Format | Placement | Shape | Absent |
 |---|---|---|---|
@@ -192,6 +215,8 @@ Any failure while obtaining, matching, validating or normalising the narrative p
 
 `<reason>` names what failed and never includes the API key or the response body: for HTTP errors `HTTP 410 (model glm-5.3-flash at opencode.ai)`; for transport errors `connection failed (opencode.ai)`; for timeouts `timed out after 120s`; for truncation `finish_reason=length`; for shape problems `response did not match the summary contract`; for a league-count mismatch `league count mismatch (3 leagues, 2 sections)`. The endpoint appears as its **host only**, never its path or query, because a custom base URL may embed a credential there — with a defaulted endpoint, the host is also what tells a commissioner whether the default or their override failed.
 
+All of this holds in the two end-of-season CLIs too: same notice, same position, same `::warning::` backstop, same exit 0.
+
 The memory store has its own cases, in the same posture, and **none of them produces this notice**: FR-014's status map owns them. A read never changes the report, the section or the narrative — the take is generated without the archive — and no read failure puts a notice, a line or a marker in any format; the only signal a read failure has is the one FR-014 assigns it, silence for `"none"` and for a 5xx, transport error or timeout, and exactly one `::warning::` under Actions for a 401/403, which is the one failure an operator can fix and otherwise the one that can go unnoticed for a season. A write failure ships the report, records `provenance.memory_write: "failed"`, and emits exactly one `::warning::` under Actions and none otherwise, exit 0 — a warning, not a notice, because the section was produced and the notice slot is for a section that is not there. No memory outcome can stop a run.
 
 This is a deliberate, documented exception to Article III (see Constitution Deviations).
@@ -207,11 +232,13 @@ Configuration errors are not narrative failures and are not degraded. Every bull
 - `AI_SUMMARY_REASONING_EFFORT` set to anything outside `low|medium|high` (case-insensitive) → `ConfigurationError` naming the variable and the allowed values.
 - `AI_SUMMARY_MAX_PROMPT_CHARS` not a positive integer → `ConfigurationError` naming the variable.
 - `AI_SUMMARY_USER_PROMPT` longer than `AI_SUMMARY_MAX_PROMPT_CHARS` → `ConfigurationError` naming the variable, its actual length and the configured limit.
+- `AI_RECAP_USER_PROMPT` longer than `AI_SUMMARY_MAX_PROMPT_CHARS` → `ConfigurationError` naming `AI_RECAP_USER_PROMPT`, its actual length and the configured limit.
+- `AI_RECAP_MAX_TOKENS` not a positive integer → `ConfigurationError` naming the variable.
 - With memory on (FR-013): `AI_MEMORY_GIST_ID` or `AI_MEMORY_GIST_TOKEN` missing or empty → `ConfigurationError` naming that variable, exit 1, no report, no provider call and no store call. `AI_MEMORY_ENABLED` set to a value outside the same eight values → `ConfigurationError`.
 - The `AI_MEMORY_*` group is validated only when `AI_SUMMARY_ENABLED` is also true. Memory changes the prompt only, so with the feature off memory is inert: no store call, and a malformed memory variable cannot deny a report it has no effect on.
-- A **blank** value of any optional variable means "use the default", not "malformed": `AI_SUMMARY_TIMEOUT=` gives 120, `AI_SUMMARY_MAX_TOKENS=` gives 8000, `AI_SUMMARY_MODEL=` gives the default model. A malformed **non-blank** value is still a `ConfigurationError`. The memory settings have no defaults — a blank gist id or token is the missing-value error above, not a fallback.
+- A **blank** value of any optional variable means "use the default", not "malformed": `AI_SUMMARY_TIMEOUT=` gives 120, `AI_SUMMARY_MAX_TOKENS=` gives 8000, `AI_SUMMARY_MODEL=` gives the default model, `AI_RECAP_MAX_TOKENS=` gives 16000. A malformed **non-blank** value is still a `ConfigurationError`. The memory settings have no defaults — a blank gist id or token is the missing-value error above, not a fallback.
 - Misspelled or missing provider settings therefore fail loudly once, instead of quietly degrading every scheduled run.
-- Because that failure produces no report, the weekly workflow sets `AI_SUMMARY_ENABLED=true` only when `secrets.AI_SUMMARY_API_KEY` is non-empty, and omits it otherwise. The base URL needs no guard because it has a default. The guard is an `env:` expression yielding the literal `true`/`false` (e.g. `AI_SUMMARY_ENABLED: ${{ secrets.AI_SUMMARY_API_KEY != '' }}`) consumed by the step that writes `.env`. It cannot be an `if:` condition: `secrets` is not available in `jobs.<job_id>.if` or `steps.<job_id>.if`, so such a condition evaluates without the secret and silently disables the feature. No workflow sets the flag unconditionally.
+- Because that failure produces no report, the weekly workflow sets `AI_SUMMARY_ENABLED=true` only when `secrets.AI_SUMMARY_API_KEY` is non-empty, and omits it otherwise. The base URL needs no guard because it has a default. The guard is an `env:` expression yielding the literal `true`/`false` (e.g. `AI_SUMMARY_ENABLED: ${{ secrets.AI_SUMMARY_API_KEY != '' }}`) consumed by the step that writes `.env`. It cannot be an `if:` condition: `secrets` is not available in `jobs.<job_id>.if` or `steps.<job_id>.if`, so such a condition evaluates without the secret and silently disables the feature. No workflow sets the flag unconditionally. The championship and season-recap workflows carry the same expression, because one switch turns on all three reports (WC-003).
 - The memory flag is guarded the same way, for the same reason: `AI_MEMORY_ENABLED` is `true` only when the gist id and token are both present — `${{ secrets.AI_MEMORY_GIST_TOKEN != '' && vars.AI_MEMORY_GIST_ID != '' }}` — so a checkout without them ships a normal report instead of failing on a required memory setting (FR-013, WC-002).
 
 **Tradeoff, stated plainly:** a fork or a rotated credential leaves the flag on with no key, and with the flag on that means no report at all — not a report without a narrative. Without the workflow guard, a missing secret would silently stop the weekly report, which is the one outcome this feature must not cause. With the guard, a checkout without the key produces a normal report with the feature off, and gets no AI section until an operator supplies the key. The guard is therefore a requirement, not workflow polish. Memory is different in exactly one respect: a **present but revoked** gist token is not a configuration error, because a value that exists cannot be told from a working one before it is used. The store answers 401/403, and FR-014 records that as a failed read or write.
@@ -220,7 +247,10 @@ Configuration errors are not narrative failures and are not degraded. Every bull
 
 - JSON records `provenance.model`, `provenance.prompt_sha`, `provenance.generated_at` (ISO 8601 UTC), `provenance.truncated` and `provenance.attempts` (1 or 2, so a report shows whether a retry was needed).
 - `prompt_sha` hashes the **instructions only**: the system-prompt template, the league scope of FR-003, and the `### COMMISSIONER'S INSTRUCTIONS` block when `AI_SUMMARY_USER_PROMPT` is set (FR-010). That is byte-for-byte the definition every report archived so far was produced under, so those hashes stay comparable. The memory block is deliberately outside it: a value that changes every week would make `prompt_sha` incomparable across weeks and stop it saying the one thing it is read for — that the instructions did not change.
+- In the two end-of-season reports `prompt_sha` hashes that report's instructions: the same template, the league scope where the report has one (the recap does, the championship has none), the `### COMMISSIONER'S INSTRUCTIONS` block when set, and the `### END-OF-SEASON INSTRUCTIONS` block when `AI_RECAP_USER_PROMPT` is set. A championship hash and a weekly hash are not comparable with each other; each report's hashes are comparable across seasons.
+- `provenance.team_lines` (`"rendered"` or `"dropped"`) appears only in `ff-season-recap`, and says whether the per-team block survived (FR-016).
 - `provenance.memory_weeks` is the list of week numbers that were in the prompt, defined in FR-005; it is present when memory is on and is `[]` when nothing was shown.
+- In `ff-season-recap`, `provenance.memory_read` and `provenance.memory_weeks` appear when memory is on and `provenance.memory_write` is absent, because that report reads the archive and never writes it (FR-013, FR-016).
 - The limitation stated plainly: the user prompt is not in git and the archive is not archived with the report, so an archived CI report shows that the same instructions (`prompt_sha`) and the same weeks of context (`memory_weeks`) produced it but cannot reproduce either — retaining them is the operator's responsibility, and the gist is the archive's only record. A local `-vv` run can reconstruct the template and the league scope (FR-009); an archived CI report cannot, and logging is not a substitute for retaining the value.
 - `provenance.history_weeks`, `provenance.memory_read`, `provenance.memory_write` and `provenance.memory_weeks` are defined in FR-005: all four when a narrative renders, with `history_weeks` from Phase 1 and the other three from Phase 2, and none of them on the notice path.
 - console, sheets, email and markdown carry the model id in the attribution line. They do not carry `prompt_sha`.
@@ -234,7 +264,7 @@ Configuration errors are not narrative failures and are not degraded. Every bull
 - **Never logged at any level** — INFO, DEBUG, error messages, notices or warning commands: the API key, the gist token, the request body (the digest, which carries team names, owner names, and points for and against), the response body, and the memory text read from the store. Only the model, HTTP status, latency and token counts may be logged.
 - **Logged at DEBUG only:** the system prompt — the template, the resolved `### COMMISSIONER'S INSTRUCTIONS` block (FR-010), the league scope it states (the league count and the league names) and, with memory on, the archive block **with its text replaced**. The memory half is a requirement on the line's content, not a description of it: the line is the composed system prompt except that each stored entry's prose is replaced by its week tag, so the block's shape is visible and its paragraphs are not — the archive is prose about teams and the block is part of the system prompt. Of the report's data, only **league names** may appear, and only in that line: no team names, owner names, scores, projections or any other digest content, at any level. It is never logged at INFO, WARNING or ERROR, and never appears in an error message, notice or warning command.
 - Why the split matters: this repository is public and GitHub Actions logs are world-readable, so that DEBUG line is for a local `-vv` run — do not enable verbose logging in CI. For CI the record is the `AI_SUMMARY_USER_PROMPT` variable or secret itself (FR-008); logging is not a substitute for it.
-- Team names, owner names and scores leave the machine and are sent to `AI_SUMMARY_BASE_URL`. `AI_SUMMARY_USER_PROMPT` (FR-010) is sent verbatim to the provider, so it must never contain credentials. The prompt is supplied by a repository **variable**, by a **secret**, or by a one-run `workflow_dispatch` input (FR-010), in that order of preference: repository variables are not masked in logs, whereas secrets are, so a prompt that must never be published belongs in the secret; a dispatch input appears in the run's inputs and belongs to no one who needs a secret. `ff-tracker --help` states this under the feature's configuration section.
+- Team names, owner names and scores leave the machine and are sent to `AI_SUMMARY_BASE_URL`. No digest carries a player name, a lineup or a projection, so a narrative never has one to print. `AI_SUMMARY_USER_PROMPT` (FR-010) is sent verbatim to the provider, so it must never contain credentials. The prompt is supplied by a repository **variable**, by a **secret**, or by a one-run `workflow_dispatch` input (FR-010), in that order of preference: repository variables are not masked in logs, whereas secrets are, so a prompt that must never be published belongs in the secret; a dispatch input appears in the run's inputs and belongs to no one who needs a secret. `ff-tracker --help` states this under the feature's configuration section.
 
 ### FR-010 — User prompt
 
@@ -245,6 +275,12 @@ Configuration errors are not narrative failures and are not degraded. Every bull
 - **Precedence:** the user prompt shapes tone and content only, and is ignored wherever it would contradict the JSON contract, the caps and normalisation (FR-004), or the "no invented facts" rule (FR-004).
 - The user prompt is trusted input authored by the commissioner and is not sanitised: the JSON contract and normalisation run after generation and are the actual guardrail. Nothing in this feature validates the factual accuracy of the prose, including anything the user prompt asks it to say.
 - It is never echoed into the report; `prompt_sha` (FR-008) is the only trace of it.
+
+**`AI_RECAP_USER_PROMPT` — the end-of-season instructions.** The same kind of value, for the recaps two different moments want: what the year meant, what to say to each manager, a house rule about the retrospective. Same reading rules, same whitespace strip and CRLF normalisation, same `AI_SUMMARY_MAX_PROMPT_CHARS` cap with the error naming `AI_RECAP_USER_PROMPT`, its length and the limit, and the same precedence over the contract, the caps and the no-invention rule.
+
+- It is appended **after** the standing prompt, as a second block headed `### END-OF-SEASON INSTRUCTIONS`; an empty or whitespace-only value means no block.
+- It is sent only to `ff-championship` and `ff-season-recap`. The weekly report never sees it, so the weekly prompt and its hash are unchanged by this variable.
+- It is not a second source of data: like the standing prompt it can shape tone and ask for content the digest supports, and nothing in it may contradict the JSON contract or the caps.
 
 ### FR-011 — Derived season history (Phase 1)
 
@@ -300,7 +336,7 @@ One league of 24-plus people had to be split across divisions for platform reaso
 - Standard library only (`urllib`, `json`), with the transport injectable exactly as the provider client's is, so tests use a fake store and need no network. No new runtime dependency.
 - The gist id and the token never appear in any output, artifact, error message, notice, warning or log line (FR-009).
 - The weekly workflow forwards the memory settings the way FR-007's are forwarded — the token from a secret, the id from a repository variable, and the write switch from the one-run dispatch input — guarded so a checkout without them ships a normal report (WC-002). A missing or empty gist id or token while memory is on is a `ConfigurationError` naming the variable, exit 1, no report, no provider call and no store call, as FR-007 already requires of every memory setting.
-- Covers the weekly report CLI only, as FR-001.
+- Covers all three report CLIs (FR-001): the weekly report reads and writes, `ff-season-recap` reads only (FR-016), and `ff-championship` neither reads nor writes.
 
 ### FR-014 — Memory record and lifecycle
 
@@ -342,7 +378,101 @@ The file:
 - **A file that does not parse as the archive shape** is treated as no memory for that run, is **not** overwritten, and warns once under `GITHUB_ACTIONS`. "Parses as the archive shape" means: valid JSON, `schema` is the supported value, the required keys are present, and every `week` is an integer in 1–18. Nothing else is checked — content, entry counts, text length and season agreement never make a file read-only — so a hand-edited file with extra fields or long paragraphs is read and sent as written, while a genuinely malformed one degrades instead of crashing the run.
 - **Provenance.** `provenance.memory_read` (`"ok" | "none" | "failed"`), `provenance.memory_write` (`"ok" | "failed" | "skipped"`) and `provenance.memory_weeks` (the weeks that were in the prompt, `[]` when none were) exist only when memory is on — absent when it is off (FR-005, FR-008).
 - **Size, stated once and plainly.** One week's entry is roughly 500 words across three leagues, so by Week 17 a league group's file is about 56 KB on disk and about 10,000 prompt tokens. That is the whole cost, and it is not a reason to shorten anything: at typical input pricing a whole season's archive costs a few cents, and nothing in this feature caps, prunes or budgets it. What bounds the reply is `AI_SUMMARY_MAX_TOKENS`, which is the *reply* budget and has nothing to do with the prompt's size.
+- **The season recap is a reader, never a writer.** It uses this FR's read outcomes and none of its write rules: no entry is replaced, added, dropped or reordered, and `AI_MEMORY_WRITE` does not apply to it (FR-016).
 - Nothing in this path can stop the report or change the narrative: no memory failure produces the FR-006 notice, because the section was produced. This is the second and third case of Article III's declared exception.
+
+### FR-015 — Championship report narrative (`ff-championship`)
+
+The championship report is a free-for-all: each division's winner posts one Week 17 score and those scores are ranked against each other. The report prints one flat leaderboard — rank, team and owner, the division that team won, the final score — and the narrative follows that shape: **one take for the whole setup**, with no per-division sections. The Week 16 finals are not in this report and not in its digest, because the weekly report after Week 16 already prints each division's final in its playoff bracket.
+
+```json
+{
+  "mode": "championship",
+  "week": 17,
+  "leaderboard": [
+    {"rank": 1, "team": "string", "owner": "string", "division": "string", "score": 0.0, "is_champion": true}
+  ],
+  "champion": {
+    "team": "string", "owner": "string", "division": "string",
+    "score": 0.0, "margin_over_runner_up": 0.0
+  }
+}
+```
+
+- `leaderboard` is the ranked list the CLI already builds, each row carrying the division its team won so the prose can say so. `champion` is `null` when the leaderboard is empty; `margin_over_runner_up` is the top score minus the second, derived and never fetched.
+- The digest carries no finals, no standings, no challenges, no rosters and no player data: the report shows none of them, and the narrative may not cite what the report does not show.
+- The prompt states that this is the championship week — one ranking of the division winners, a free-for-all rather than one game per division — so the model writes a single take. An overall claim comes from the leaderboard alone.
+
+Response shape:
+
+```json
+{
+  "headline": "string",
+  "paragraphs": ["string"],
+  "bullets": ["string"],
+  "season_note": "string"
+}
+```
+
+- FR-004's prose rules apply unchanged: non-empty headline, at least one non-empty paragraph, bullets may be empty, the same voice and the same no-invention rule.
+- In JSON the object is a top-level `ai_summary` holding `headline`, `paragraphs`, `bullets`, `season_note` and `provenance`, with no `leagues` key.
+- Caps: `headline` ≤ 15 words; 1–3 paragraphs and ≤ 120 words across them; ≤ 3 bullets; `season_note` ≤ 40 words. Normalisation follows FR-004's structural order, `…` where something was cut, and `provenance.truncated` as there.
+- There is no league matching to do: the response has one section and the report has one. `provenance` is FR-008's.
+- One provider call at `AI_SUMMARY_MAX_TOKENS`, one narrative embedded in every format. `provenance.memory_*` never appears: this report neither reads nor writes memory.
+
+### FR-016 — Season recap narrative (`ff-season-recap`)
+
+The recap covers the whole year, so its digest is the `SeasonSummary` the service already builds, and its contract extends FR-004's with an overview and a line for every team.
+
+```json
+{
+  "mode": "season_recap",
+  "year": 2026,
+  "structure": {"regular_season": [1, 14], "playoffs": [15, 16], "championship_week": 17},
+  "leagues": [
+    {
+      "league": "string",
+      "teams": 10,
+      "champion": {"team": "string", "owner": "string", "record": "10-4", "points_for": 0.0, "final_rank": 1},
+      "standings": [
+        {"rank": 1, "team": "string", "owner": "string", "record": "string", "points_for": 0.0, "points_against": 0.0}
+      ],
+      "history": { }
+    }
+  ],
+  "overall_standings": [{"rank": 1, "team": "string", "division": "string", "record": "string", "points_for": 0.0}],
+  "season_challenges": [{"challenge": "string", "winner": "string", "value": "string", "detail": "string"}],
+  "playoffs": [{"round": "Semifinals", "week": 15, "matchups": [ ]}],
+  "championship": {"week": 17, "entries": [{"rank": 1, "team": "string", "owner": "string", "division": "string", "score": 0.0, "is_champion": true}]}
+}
+```
+
+- `history` is FR-011's block, computed the same way, so "how each team's season went" is material the prompt already knows how to read. The recap adds no second set of season figures.
+- `standings` are the final regular-season standings in the order the report prints them; `champion` is that division's regular-season winner as the report names it.
+- `overall_standings` follows FR-012's rule and its ordering. `season_challenges` carries the five winners as the report prints them.
+- `playoffs` and `championship` are `null` in a `--force` run built before those phases exist, or when extraction failed. The prompt states that a phase the digest omits may not be described.
+- No player data appears anywhere in it (FR-002).
+
+Response shape:
+
+```json
+{
+  "headline": "string",
+  "overview": ["string"],
+  "leagues": [{"league": "string", "paragraphs": ["string"], "bullets": ["string"]}],
+  "teams": [{"league": "string", "team": "string", "line": "string"}],
+  "season_note": "string"
+}
+```
+
+- `overview` is required, at least one non-empty paragraph, and is the retrospective: the shape of the year, what it came down to, the running storylines. `leagues` keeps FR-004's shape, caps and matching rule, one entry per division. `season_note` closes it.
+- `teams` holds exactly one entry per team in the digest, each naming its team and its division. Entries are matched by division and team name (`strip().casefold()`), never by position, and they render in **our** order — division order, then standings order — so the response's ordering never reaches the report. An entry naming a team that is not in the digest, or a team under another division's name, is ignored.
+- **Every team needs a line.** A response that leaves a team out, or lists one twice, is a contract failure: it is retried once under FR-003's rule, and if the second attempt is still incomplete the narrative renders **without the per-team block** — overview, divisions and season note still ship — with `provenance.team_lines: "dropped"`. This is the one place a contract failure degrades one part of a narrative instead of all of it, because a year-end take nobody reads is worse than one without the team lines.
+- A `line` is one or two sentences and at most 40 words. The prompt asks for something true of that team's actual season and forbids inventing one; a team with nothing derivable gets a line about its record, which every team has.
+- Caps, enforced after matching: `headline` ≤ 15 words; `overview` ≤ 5 paragraphs and ≤ 350 words; per division ≤ 3 paragraphs, ≤ 3 bullets and ≤ 120 words; each `line` ≤ 40 words; `season_note` ≤ 40 words. Normalisation follows FR-004's order and method — whole bullets, whole paragraphs, whole words, `…` only where something was cut. `provenance.truncated` is `true` when anything was dropped or shortened.
+- One provider call at `AI_RECAP_MAX_TOKENS`. The prose and the team lines come from that one reply; there is no second call.
+- In JSON the object is a top-level `ai_summary` holding `headline`, `overview`, `leagues`, `teams`, `season_note` and `provenance`.
+- **Memory: read, never written.** With `AI_MEMORY_ENABLED` true the recap performs exactly one read using FR-013's client and FR-014's status map, sends the archive under FR-004's two rules, and writes nothing: no entry is added, replaced or dropped, `AI_MEMORY_WRITE` is irrelevant to it, and `provenance.memory_write` is absent (FR-008). A failed read is silent per that map, and the narrative is written without the archive.
 
 ---
 
@@ -363,8 +493,10 @@ The file:
 | `AI_MEMORY_GIST_ID` | when memory is on | none | Id of the secret gist holding the single `memory.json` (FR-013). |
 | `AI_MEMORY_GIST_TOKEN` | when memory is on | none | Token with Gists read+write; never printed, never logged. |
 | `AI_MEMORY_WRITE` | no | `true` | Read-only memory: the archive is read and used as normal, nothing is written, `provenance.memory_write` is `"skipped"` and no warning is emitted, because this is requested rather than failed (FR-014). Blank means the default; a malformed non-blank value is a `ConfigurationError` naming the variable, only when memory is otherwise on. |
+| `AI_RECAP_USER_PROMPT` | no | empty | End-of-season instructions appended after the standing prompt as `### END-OF-SEASON INSTRUCTIONS` (FR-010); sent only to `ff-championship` and `ff-season-recap`; bounded by `AI_SUMMARY_MAX_PROMPT_CHARS`. |
+| `AI_RECAP_MAX_TOKENS` | no | `16000` | Positive integer sent as `max_tokens` by `ff-season-recap`, whose one reply holds an overview and a line per team (FR-003). |
 
-These are loaded the same way as existing settings (`load_environment` / `.env`); the weekly workflow forwards the optional AI settings from repository variables, and takes `AI_SUMMARY_USER_PROMPT` from the one-run `ai_summary_prompt` dispatch input, then `vars.AI_SUMMARY_USER_PROMPT`, then `secrets.AI_SUMMARY_USER_PROMPT`, then empty (FR-010). The memory settings follow the same pattern — `AI_MEMORY_GIST_ID` from a repository variable, `AI_MEMORY_GIST_TOKEN` from a secret, `AI_MEMORY_ENABLED` from the presence of both (FR-007, WC-002), and `AI_MEMORY_WRITE` from the one-run `update_memory` dispatch input, empty there meaning the default on a scheduled run. No runtime file and the user prompt is not in git; the system prompt template stays a module constant. `.env` accepts a quoted multi-line value for local runs. The model default is `deepseek-v4.1-flash` because `glm-5.3-flash` exhausts the 8000-token budget on reasoning alone for a three-league digest (8000/8000, `content: null`, no prose), while the default completes the same payload in about 2,057 reasoning tokens and 9 seconds; `glm-5.3-flash` remains a supported choice through `AI_SUMMARY_MODEL`, at the cost of a much larger `AI_SUMMARY_MAX_TOKENS` or a `reasoning_effort` the endpoint honours. Enabling the feature needs only a key: the endpoint default matches the model default. A default endpoint we do not control can change upstream, and the failure is visible — notice plus `::warning::` — rather than silent, which is why the default is acceptable now. The default base URL and the model id belong in `.env.example` and the README's configuration section: a plan requirement, not a code comment. Memory has no size knob and no cap: the archive is sent whole (FR-014), and the only reply-side bound is `AI_SUMMARY_MAX_TOKENS`, which governs the reply, not the prompt.
+These are loaded the same way as existing settings (`load_environment` / `.env`); the weekly workflow forwards the optional AI settings from repository variables, and takes `AI_SUMMARY_USER_PROMPT` from the one-run `ai_summary_prompt` dispatch input, then `vars.AI_SUMMARY_USER_PROMPT`, then `secrets.AI_SUMMARY_USER_PROMPT`, then empty (FR-010). The memory settings follow the same pattern — `AI_MEMORY_GIST_ID` from a repository variable, `AI_MEMORY_GIST_TOKEN` from a secret, `AI_MEMORY_ENABLED` from the presence of both (FR-007, WC-002), and `AI_MEMORY_WRITE` from the one-run `update_memory` dispatch input, empty there meaning the default on a scheduled run. No runtime file and the user prompt is not in git; the system prompt template stays a module constant. `.env` accepts a quoted multi-line value for local runs. The model default is `deepseek-v4.1-flash` because `glm-5.3-flash` exhausts the 8000-token budget on reasoning alone for a three-league digest (8000/8000, `content: null`, no prose), while the default completes the same payload in about 2,057 reasoning tokens and 9 seconds; `glm-5.3-flash` remains a supported choice through `AI_SUMMARY_MODEL`, at the cost of a much larger `AI_SUMMARY_MAX_TOKENS` or a `reasoning_effort` the endpoint honours. Enabling the feature needs only a key: the endpoint default matches the model default. A default endpoint we do not control can change upstream, and the failure is visible — notice plus `::warning::` — rather than silent, which is why the default is acceptable now. The default base URL and the model id belong in `.env.example` and the README's configuration section: a plan requirement, not a code comment. Memory has no size knob and no cap: the archive is sent whole (FR-014), and the only reply-side bound for the weekly report is `AI_SUMMARY_MAX_TOKENS`; the recap's is `AI_RECAP_MAX_TOKENS`. Both govern the reply, never the prompt. The championship and season-recap workflows forward the same settings under the same guard as the weekly one, because one switch turns on all three reports (WC-003).
 
 ---
 
@@ -373,8 +505,10 @@ These are loaded the same way as existing settings (`load_environment` / `.env`)
 ### Input
 
 - The weekly report's existing data: `list[DivisionData]`, `list[ChallengeResult]`, `list[WeeklyChallenge] | None`, `current_week`, optional `ChampionshipLeaderboard`, as already assembled in `main.py`.
-- The value of `AI_SUMMARY_USER_PROMPT`, if any (FR-010).
+- The value of `AI_SUMMARY_USER_PROMPT`, if any (FR-010), and of `AI_RECAP_USER_PROMPT`, if any (FR-010).
 - Feature configuration from the table above.
+- `ff-championship`'s existing data: the leaderboard the CLI already builds, whose rows name each team's division. The leagues are connected to build it and to print the console's rosters; neither the finals nor the rosters enter the digest.
+- `ff-season-recap`'s existing data: the `SeasonSummary` the service already builds — structure, division champions, final standings (`DivisionData`, carrying the season's games), the five challenge winners, the playoff rounds and the championship leaderboard.
 - Phase 1 needs no new input: `DivisionData.games` already carries `team_name`, `score`, `opponent_name`, `opponent_score`, `won`, `week`, `margin` and `division` for every game of the season, and FR-011 is derived from it. The league-wide view (FR-012) needs nothing more: `DivisionData.teams` ranks the standings and `weekly_games` carries the week's matchups.
 - Phase 2 adds one input, read at the start of the run: the archive from the gist (FR-013, FR-014).
 
@@ -382,6 +516,7 @@ These are loaded the same way as existing settings (`load_environment` / `.env`)
 
 - **No model additions for Phase 1.** `DivisionData.reg_season_count` already exists as `int | None`, populated from the ESPN `League` settings (FR-002's "weeks remaining" reads it, and is `null` when it is unknown), and `GameResult` already carries every field FR-011 derives from, including `score`, `opponent_score` and `week`. The league-wide view is built from `TeamStats` and `WeeklyGameResult` the report already holds, so it adds no model either — only digest keys.
 - `AIProvenance` gains `history_weeks: int` (always), plus `memory_read: str`, `memory_write: str` and `memory_weeks: list[int]` (Phase 2 only) — FR-005, FR-008, FR-014. The archive itself needs no model: an entry is the narrative the run already built, serialised. No other model changes.
+- **No model additions for Phase 3.** The championship take reads `ChampionshipLeaderboard`, which already names each team's division, so nothing is added for it and `ChampionshipService` is unchanged. The recap's per-team lines come from `DivisionData.teams` and FR-011's history block. `AIProvenance` gains one field, `team_lines: str` (FR-016).
 
 ### Prompt
 
@@ -398,7 +533,7 @@ These are loaded the same way as existing settings (`load_environment` / `.env`)
 
 Tested offline with a fake client that records requests and returns canned responses.
 
-- **AC-001** Feature off: zero calls recorded. Each of the five formats is compared against the feature-on output produced in the same test: JSON documents are parsed and compared after removing the `ai_summary` key; console, sheets, email and markdown are compared on everything outside the new block, by asserting the output equals its pre-section prefix followed by its post-section suffix.
+- **AC-001** Feature off: zero calls recorded. Each of the five formats is compared against the feature-on output produced in the same test: JSON documents are parsed and compared after removing the `ai_summary` key; console, sheets, email and markdown are compared on everything outside the new block, by asserting the output equals its pre-section prefix followed by its post-section suffix. Asserted for all three CLIs.
 - **AC-002** Feature on with a valid fake response: the section appears in all five formats, after the weekly highlights and before the season challenges, labelled AI-generated; JSON `ai_summary` contains headline, one entry per league in digest order, and provenance.
 - **AC-003** Multi-league run: exactly one call, regardless of 1, 3 or 10 leagues, and exactly one call in `--output-dir` mode with five formats; the same narrative appears in all five files. With memory on it is still exactly one provider call, plus exactly one store read and at most one store write, for every league count and both output modes.
 - **AC-004** Each failure path in FR-006 — HTTP 4xx/5xx, transport error, timeout, `finish_reason=length`, contract mismatch, league-count mismatch — produces: the complete deterministic section set, exit code 0, one notice line in the section's position, no empty heading, no `::warning::` when `GITHUB_ACTIONS` is unset, and exactly one `::warning::` line when it is `true`.
@@ -440,10 +575,20 @@ Tested offline with a fake client that records requests and returns canned respo
 
 - **AC-034** With `AI_MEMORY_WRITE` false, a run records exactly one store read and **zero** writes, produces the narrative from the archive (`provenance.memory_read` is `"ok"` and `provenance.memory_weeks` is populated), records `provenance.memory_write: "skipped"`, emits no `::warning::` with `GITHUB_ACTIONS` either set or unset, and renders exactly as the same run with the setting true — the four text formats byte for byte, the JSON document apart from `provenance.memory_write`, the one field the choice changes. Statically, the workflow's `update_memory` dispatch input exists, is a boolean defaulting to true, and reaches `AI_MEMORY_WRITE` on the report step through a plain expression, so an empty value on a schedule falls through to the default rather than to false.
 
+### Phase 3 — end-of-season narratives (offline, fake client and fake store)
+
+- **AC-035** `ff-championship` with the feature off records zero calls and each of the five formats equals today's output. With it on and a valid fake response, every format carries the labelled section after the championship leaderboard as **one flat block** — heading, headline, paragraphs, bullets and season note, with no per-division headings — and the JSON document's `ai_summary` holds `headline`, `paragraphs`, `bullets`, `season_note` and provenance with no `leagues` key; the request's digest carries the ranked leaderboard and the champion with its margin, and no finals, standings, challenges or player data; the run makes exactly one call, and `--mode check-rosters` and `--mode validate` make none.
+- **AC-036** `ff-season-recap` with the feature off records zero calls and each format equals today's. With it on, the section renders at the top — after the header and any note, before the regular-season section — in all five formats, labelled AI-generated; the digest carries the structure, each division's champion and standings, the FR-011 history block, `overall_standings`, the five challenge winners, the playoff rounds and the championship, with no player data; and exactly one call is made in single-format mode and in `--output-dir` mode.
+- **AC-037** Per-team lines: a valid response with one line per team renders exactly one line per team in division order then standings order, whatever order the response used, and two runs over the same fixture are byte-identical; a response missing one team is retried once (two calls) and, when the second is also incomplete, the narrative still renders without the team block and records `provenance.team_lines: "dropped"`, where a complete response records `"rendered"`; a 60-word line is cut at the last word boundary at or before 40 words with `…` and sets `provenance.truncated`; an entry naming a team absent from the digest, or a team under another division's name, is ignored and changes no count.
+- **AC-038** Recap memory: with `AI_MEMORY_ENABLED` true, a run records exactly one store read and zero writes — the fake store is byte-identical afterwards — sends the archive in the prompt, records `provenance.memory_read` and `provenance.memory_weeks`, and carries no `memory_write` key; with memory off there are zero store calls and no memory key; a failed read renders the narrative without the archive, silently, per FR-014's map.
+- **AC-039** Failure parity in both CLIs: a transport error, an HTTP 4xx/5xx, a timeout, `finish_reason=length` and a malformed response each produce the complete deterministic report, exit 0, the notice in the section's position, no empty heading, no `::warning::` when `GITHUB_ACTIONS` is unset and exactly one when it is `true`. A `--force` recap whose digest carries `playoffs` and `championship` as `null` still builds a valid request, whose prompt forbids describing the missing phases, and renders.
+- **AC-040** The end-of-season prompt: `AI_RECAP_USER_PROMPT` appears in the request inside `### END-OF-SEASON INSTRUCTIONS`, after the `### COMMISSIONER'S INSTRUCTIONS` block when one is set; changing it changes `prompt_sha` in those two reports and never in the weekly report; a value longer than `AI_SUMMARY_MAX_PROMPT_CHARS` raises `ConfigurationError` naming `AI_RECAP_USER_PROMPT`, its length and the limit; an empty or whitespace-only value sends no block; and `AI_RECAP_MAX_TOKENS` reaches the recap request body while the championship request still carries `AI_SUMMARY_MAX_TOKENS`.
+
 ### Workflow configuration check (static; inspects the YAML, not runtime behaviour)
 
 - **WC-001** `.github/workflows/weekly-report.yml` sets `AI_SUMMARY_ENABLED` through an `env:` expression that references `secrets.AI_SUMMARY_API_KEY`; the step that writes `.env` appends the `AI_SUMMARY_*` values only when that value is `true`; and no `if:` condition in the file references `AI_SUMMARY_ENABLED`.
 - **WC-002** `.github/workflows/weekly-report.yml` sets `AI_MEMORY_ENABLED` through an `env:` expression that references both `secrets.AI_MEMORY_GIST_TOKEN` and the gist-id variable, forwards `AI_MEMORY_GIST_ID` and `AI_MEMORY_GIST_TOKEN` to the report step, and no `if:` condition in the file references `AI_MEMORY_ENABLED`.
+- **WC-003** `.github/workflows/championship-report.yml` and `.github/workflows/season-recap.yml` each set `AI_SUMMARY_ENABLED` through an `env:` expression that references `secrets.AI_SUMMARY_API_KEY`; each forwards the `AI_SUMMARY_*` and `AI_RECAP_*` values to the step that writes `.env` only when that value is `true`; and neither file contains an `if:` condition referencing `AI_SUMMARY_ENABLED`.
 
 Verified manually against a live provider, once, with a real three-league week:
 
@@ -453,6 +598,7 @@ Verified manually against a live provider, once, with a real three-league week:
 - **LV-004** On a week with player highlights suppressed (playoff week or no player data), the returned narrative names no individual players.
 - **LV-005** With memory on and a real gist, one live run writes one entry for the current week into `memory.json`; an immediate second run for the same week leaves exactly one entry for that week, with the prose replaced and nothing duplicated; and an entry hand-edited into an earlier week survives both runs byte-identical.
 - **LV-006** With both phases on and the default model, re-run LV-001 over the same three-league week with a full season's archive present: the run still completes in one call and validates against FR-004. This is the live confirmation that a whole season of memory fits the reply budget; if it does not, the finding is about the model or `AI_SUMMARY_MAX_TOKENS` — which bounds the reply — and never a reason to shorten the archive.
+- **LV-007** A live `ff-season-recap` over a complete season returns one line for every team, each within 40 words, and prose citing figures the report prints (spot-check three). A live `ff-championship` recaps the leaderboard without naming a player or inventing a finals result.
 
 ---
 
@@ -461,6 +607,8 @@ Verified manually against a live provider, once, with a real three-league week:
 1. **Provider returns well-formed JSON for the wrong week or season** — shape and league matching pass; there is no further verification (see Not doing). The report's deterministic sections remain the source of truth.
 2. **Very long prose** — normalised to the FR-004 caps before render, then flattened to one TSV row; a single unbroken token wider than a table cell is still truncated by that format, as it is for any cell.
 3. **A week with no completed games** — Week 1 before kickoff, or a run whose week could not be detected: `history` is `null`, the prompt says so, and no seasonal pattern may be cited (FR-011, FR-004). Memory is unaffected; a run with no usable week cannot key a new entry, so it writes nothing and records `skipped` (FR-014).
+4. **A `--force` recap with no playoffs or championship** — both are `null` in the digest, the prompt forbids describing a phase the digest omits, and the narrative still renders. The report's own warnings about the partial season are unchanged.
+5. **A championship run whose Week 16 final is incomplete** — the CLI already fails fast while working out each division's winner, so no leaderboard is built, no narrative is attempted and the run exits non-zero exactly as it does today.
 
 ---
 
@@ -478,8 +626,10 @@ Verified manually against a live provider, once, with a real three-league week:
 
 ## Out of Scope (Not doing)
 
-- The season recap (`ff-season-recap`) and championship (`ff-championship`) CLIs.
 - Anthropic, Gemini or any provider API family other than OpenAI-compatible Chat Completions; provider SDKs.
+- A section per division in the championship report, or the Week 16 finals in its digest: the weekly report already prints each division's final, and the championship is one ranked list.
+- Player names, lineups or projections in any digest or narrative.
+- A second provider call for the recap, whether to split the prose from the team lines or to add a section the one reply does not produce.
 - Streaming, caching, and any retry beyond FR-003's single contract-only attempt — including a second attempt with a fallback model.
 - A second provider call, a second model or streaming for memory: the entry is the narrative the one call already returned (FR-003, FR-014).
 - A user-authored system prompt: the template itself is a module constant, and only the `AI_SUMMARY_USER_PROMPT` suffix is configurable. Configuration cannot override the contract or the caps.
@@ -491,8 +641,8 @@ Verified manually against a live provider, once, with a real three-league week:
 - **Receipts.** The AI commenting on, grading or critiquing its own earlier calls — dropped, not deferred. The owner values league trends and voice continuity; a model reviewing its own output spends prompt budget and prose on material no reader asked for, and it would need a second source of "what was predicted" that this feature deliberately does not keep.
 - A hand-written lore file, a repository branch, a second private repository or an external key-value store as the memory store. The store is one secret gist and nothing else (FR-013).
 - Rendering history or memory anywhere: no new section, table, column or line in any format, and no per-format variation. Both are prompt input only (FR-005).
-- Memory for `ff-championship` or `ff-season-recap`, and any history block for them: the same CLI scope as FR-001.
-- A new runtime dependency, a new CLI flag, or a size knob: memory has no caps and no pruning to configure (FR-014).
+- Any memory write from `ff-championship` or `ff-season-recap`: the recap reads the archive and neither report writes it (FR-016).
+- A new runtime dependency, a new CLI flag, or a size knob: memory has no caps and no pruning to configure (FR-014). The recap's `AI_RECAP_MAX_TOKENS` bounds the reply, not the data, and is no knob over what is sent.
 - **Backfill as a product feature.** Seeding the archive from past weeks is not built; the owner will run a throwaway local script once. One build constraint follows from that: generating a given week's summary and appending it to the archive must be callable outside the CLI, so that script reuses this code instead of forking it.
 - **Any prompt-side pruning of stored memory.** No selection, window, truncation, compaction, rollover or cross-season carry-over: the file holds one season and the whole of it goes into the prompt (FR-014).
 
@@ -510,6 +660,8 @@ None open.
 - **003: Output Formatters** — all five formats gain the section; no existing field changes.
 - **005: Format Arguments** — this feature adds no format arguments, because credentials must not travel through them.
 - **006: Playoff Mode** — defines the Weeks 15–17 modes the digest must mirror.
+- **007: Championship Week** — supplies the leaderboard the championship digest reads.
+- **008: Season Recap** — supplies the `SeasonSummary` the recap digest reads.
 
 ---
 
@@ -546,3 +698,5 @@ None open.
 | 0.27 | 2026-10-27 | AI Agent | Requirement correction from the quality review, already implemented in code: **a failed read now suppresses the write.** Before, only an unparseable file stopped it, so a 5xx, transport error, timeout or auth rejection on the read left the archive empty in memory and the next write replaced the whole season with a single entry — silently, because read failures are the silent kind, and in the same sentence that makes hand edits safe. FR-014 gains the rule with its one-clause reason (the merge cannot preserve what it never read) and states that the store is left exactly as it was with `memory_write: "skipped"`, never a later `"ok"` or `"failed"`; the write-outcome list and the season/week guard are reworded so the guard is the *other* suppressing condition rather than the only one. FR-013's traffic line becomes "one read, and one write only when that read succeeded". AC-032 replaces its now-unreachable paired clause with the failed-read case — one `::warning::` when the failure was a 401/403 and none otherwise, `"skipped"` for the write, and the fake store byte-identical afterwards — while the write-failure cases stay reachable through a store that reads cleanly and fails on write, and a 404 read stays `"none"` and still attempts the write |
 | 0.28 | 2026-10-28 | AI Agent | Owner requirement, read-only memory. `AI_MEMORY_WRITE` (default `true`) makes a run use the archive without updating it, because the owner tests the production workflow by dispatching it with the recipients overridden to their own address and those runs must not advance the archive. FR-014 gains one bullet in the owner's words: the write is skipped, `provenance.memory_write` is `"skipped"`, and no warning is emitted, because this is requested rather than failed. The configuration table gains the row (blank means the default, a malformed non-blank value is a `ConfigurationError` naming the variable and only when memory is otherwise on); the write-outcome list and the guard sentence name the new suppressing condition. AC-034 covers one read and zero writes, the archive still driving `memory_weeks`, the skipped status, silence in both Actions settings, and every format matching a writing run; its static half covers the `update_memory` dispatch input and how the report step forwards it. Nothing about the read, the prompt or the narrative changes: the toggle cannot downgrade what the take sees. |
 | 0.29 | 2026-10-28 | AI Agent | Wording, no behaviour: FR-013 said the workflow forwards "the three settings"; the report step forwards four now that `AI_MEMORY_WRITE` exists, and the sentence names the write switch rather than a count. The Configuration paragraph's sourcing list gains the fourth setting for the same reason — it enumerated how each memory variable is supplied and stopped at three. The plan's Complexity Tracking note and the task list's `.env.example` bullet say "the memory settings" for the same reason; the one executable count — T210's done-when grep — is 4. |
+| 0.30 | 2026-12-09 | AI Agent | Phase 3, the two end-of-season reports, on the owner's five decisions. FR-001 covers all three CLIs and states that `check-rosters` and `validate` render no report; FR-002 says the weekly digest keeps this FR and names FR-015/016 for the others, and that no digest carries player data. FR-003 adds `AI_RECAP_MAX_TOKENS` for the recap. FR-004 states the contract is the weekly one, reused by the championship and extended by the recap, with matching and structural normalisation shared. FR-005 adds the championship placement (same code path, after the leaderboard) and the recap's five-format table at the top. FR-006 extends the notice policy to both. FR-007 adds the two settings' validation. FR-008 defines each report's `prompt_sha` scope, adds `provenance.team_lines` and the recap's read-only memory fields. FR-009 states that no digest carries a player name. FR-010 adds `AI_RECAP_USER_PROMPT` as an `### END-OF-SEASON INSTRUCTIONS` block sent only to the two end-of-season reports. New FR-015 (championship digest over the Week 16 finals and the Week 17 leaderboard, FR-004's contract unchanged) and FR-016 (recap digest over `SeasonSummary`, an overview, and a line for every team, matched by name and rendered in our order, retried once and then dropped as a block with `team_lines: "dropped"`, memory read and never written). Configuration gains two rows; Data Requirements name the two CLIs' existing inputs and record that `PlayoffMatchup` already carries the final, so no model is added beyond `AIProvenance.team_lines`. AC-001 covers three CLIs; AC-035…AC-040, WC-003 and LV-007 added. Edge Cases 4–5 and the Out of Scope list record the partial recap, the incomplete final and the exclusions (a section per division in the championship, player data, a second call, any memory write). |
+| 0.31 | 2026-12-09 | AI Agent | Owner correction before implementation: the championship report is a free-for-all between the division winners — one ranked leaderboard with a "division won" column — so FR-015 no longer borrows the weekly shape. It becomes one flat take (headline, paragraphs, bullets, season note) over the leaderboard and the champion's margin, with **no per-division sections and no Week 16 finals in the digest**, because the weekly report after Week 16 already prints each division's final in its playoff bracket. FR-003's league-scope bullet now applies only to reports with league sections; FR-004, FR-005, FR-008, the Phase 3 paragraph, Data Requirements, AC-035 and Out of Scope follow. The digest shrinks to `leaderboard` + `champion`, `ChampionshipService` is untouched, and JSON carries no `leagues` key for this report. |

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..models import PlayoffRound
+from ..models import AIRecapResult, AISummaryUnavailable, PlayoffRound
 from ..models.season_summary import SeasonSummary
 
 
@@ -67,7 +67,7 @@ class SeasonRecapJsonFormatter:
             return default
         return value.lower() in ("true", "1", "yes", "on")
 
-    def format(self, summary: SeasonSummary) -> str:
+    def format(self, summary: SeasonSummary, ai_summary: AIRecapResult | None = None) -> str:
         """
         Format complete season summary as JSON.
 
@@ -95,6 +95,10 @@ class SeasonRecapJsonFormatter:
                 "championship_week": summary.structure.championship_week,
             },
         }
+
+        # AI narrative: the commissioner's take opens the recap
+        if ai_summary is not None:
+            data["ai_summary"] = self._serialize_ai_summary(ai_summary)
 
         # Add metadata note if provided
         if note:
@@ -209,6 +213,45 @@ class SeasonRecapJsonFormatter:
         if pretty:
             return json.dumps(data, indent=2)
         return json.dumps(data)
+
+    def _serialize_ai_summary(self, ai_summary: AIRecapResult) -> dict[str, Any]:
+        """Serialize the recap narrative or its notice; the notice text is the error value."""
+        if isinstance(ai_summary, AISummaryUnavailable):
+            return {"error": ai_summary.notice}
+
+        provenance: dict[str, Any] = {
+            "model": ai_summary.provenance.model,
+            "prompt_sha": ai_summary.provenance.prompt_sha,
+            "generated_at": ai_summary.provenance.generated_at,
+            "truncated": ai_summary.provenance.truncated,
+            "attempts": ai_summary.provenance.attempts,
+            "history_weeks": ai_summary.provenance.history_weeks,
+        }
+        if ai_summary.provenance.team_lines is not None:
+            provenance["team_lines"] = ai_summary.provenance.team_lines
+        # The recap reads memory and never writes it, so the write key is absent.
+        if ai_summary.provenance.memory_read is not None:
+            provenance["memory_read"] = ai_summary.provenance.memory_read
+            provenance["memory_weeks"] = ai_summary.provenance.memory_weeks
+
+        return {
+            "headline": ai_summary.headline,
+            "overview": list(ai_summary.overview),
+            "leagues": [
+                {
+                    "league": league.league,
+                    "paragraphs": list(league.paragraphs),
+                    "bullets": list(league.bullets),
+                }
+                for league in ai_summary.leagues
+            ],
+            "teams": [
+                {"league": line.league, "team": line.team, "line": line.line}
+                for line in ai_summary.teams
+            ],
+            "season_note": ai_summary.season_note,
+            "provenance": provenance,
+        }
 
     def _format_playoff_round(self, playoff_round: PlayoffRound) -> dict[str, Any]:
         """

@@ -11,7 +11,8 @@ from collections.abc import Sequence
 from tabulate import tabulate
 
 from ..models import (
-    AISummaryResult,
+    AIChampionshipTake,
+    AIReportNarrative,
     AISummaryUnavailable,
     ChallengeResult,
     ChampionshipLeaderboard,
@@ -50,7 +51,7 @@ class ConsoleFormatter(BaseFormatter):
         current_week: int | None = None,
         championship: ChampionshipLeaderboard | None = None,
         championship_rosters: Sequence[ChampionshipRoster] | None = None,
-        ai_summary: AISummaryResult | None = None,
+        ai_summary: AIReportNarrative | None = None,
     ) -> str:
         """Format complete output for console display."""
         # Get format arguments
@@ -179,7 +180,7 @@ class ConsoleFormatter(BaseFormatter):
 
         return "\n".join(output_lines)
 
-    def _format_ai_summary(self, ai_summary: AISummaryResult) -> str:
+    def _format_ai_summary(self, ai_summary: AIReportNarrative) -> str:
         """Format the AI section, or the notice that stands in for it."""
         if isinstance(ai_summary, AISummaryUnavailable):
             return ai_summary.notice
@@ -192,11 +193,18 @@ class ConsoleFormatter(BaseFormatter):
             self._flatten_text(ai_summary.headline),
             "",
         ]
-        for league in ai_summary.leagues:
-            lines.append(f"── {self._flatten_text(league.league)} ──")
-            lines.extend(self._flatten_text(paragraph) for paragraph in league.paragraphs)
-            lines.extend(f"  • {self._flatten_text(bullet)}" for bullet in league.bullets)
+        if isinstance(ai_summary, AIChampionshipTake):
+            lines.extend(self._flatten_text(paragraph) for paragraph in ai_summary.paragraphs)
             lines.append("")
+            if ai_summary.bullets:
+                lines.extend(f"  • {self._flatten_text(bullet)}" for bullet in ai_summary.bullets)
+                lines.append("")
+        else:
+            for league in ai_summary.leagues:
+                lines.append(f"── {self._flatten_text(league.league)} ──")
+                lines.extend(self._flatten_text(paragraph) for paragraph in league.paragraphs)
+                lines.extend(f"  • {self._flatten_text(bullet)}" for bullet in league.bullets)
+                lines.append("")
 
         lines.append(self._flatten_text(ai_summary.season_note))
         lines.append("")

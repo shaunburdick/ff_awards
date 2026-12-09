@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from importlib.metadata import version
 
+from ..models import AIRecapResult, AISummaryUnavailable
 from ..models.season_summary import SeasonSummary
+from .ai_highlight import ai_team_matcher, ai_team_names, escape_html, highlight_teams
+
+DEFAULT_AI_TEAM_COLOR = "#0b57d0"
 
 
 class SeasonRecapEmailFormatter:
@@ -31,6 +35,7 @@ class SeasonRecapEmailFormatter:
         return {
             "note": "Optional alert message displayed at top of email",
             "accent_color": "Hex color for highlight sections (default: #ffc107)",
+            "ai_team_color": "Hex color for team names inside the AI section (default: #0b57d0)",
         }
 
     def _get_arg(self, key: str, default: str | None = None) -> str | None:
@@ -46,7 +51,7 @@ class SeasonRecapEmailFormatter:
         """
         return self.format_args.get(key, default)
 
-    def format(self, summary: SeasonSummary) -> str:
+    def format(self, summary: SeasonSummary, ai_summary: AIRecapResult | None = None) -> str:
         """
         Format complete season summary as mobile-friendly HTML email.
 
@@ -59,6 +64,13 @@ class SeasonRecapEmailFormatter:
         # Get format arguments
         note = self._get_arg("note")
         accent_color = self._get_arg("accent_color", "#ffc107")
+
+        # Both the section and its stylesheet appear only when a narrative
+        # renders, so a run without one is byte-identical to today's (AC-001).
+        ai_style = self._ai_style(ai_summary)
+        ai_summary_html = (
+            self._format_ai_summary(ai_summary, summary) if ai_summary is not None else ""
+        )
 
         # Get package version
         try:
@@ -239,7 +251,7 @@ class SeasonRecapEmailFormatter:
             color: #856404;
             margin-top: 0;
         }}
-        .footer {{
+{ai_style}        .footer {{
             text-align: center;
             color: #95a5a6;
             font-size: 10px;
@@ -296,6 +308,8 @@ class SeasonRecapEmailFormatter:
             ⚠️ {note}
         </div>
 """
+
+        html_content += ai_summary_html
 
         # Championship results (if available)
         if summary.championship:
@@ -550,3 +564,90 @@ class SeasonRecapEmailFormatter:
 """
 
         return html_content
+
+    def _ai_style(self, ai_summary: AIRecapResult | None) -> str:
+        """The AI section's stylesheet, only when a narrative renders."""
+        if ai_summary is None or isinstance(ai_summary, AISummaryUnavailable):
+            return ""
+
+        color = escape_html(self._get_arg("ai_team_color") or DEFAULT_AI_TEAM_COLOR)
+        return (
+            "        .ai-summary {\n"
+            "            background-color: #eef4fb;\n"
+            "            padding: 15px;\n"
+            "            border-radius: 5px;\n"
+            "            margin-bottom: 20px;\n"
+            "            border-left: 4px solid #0b57d0;\n"
+            "        }\n"
+            "        .ai-summary h2 {\n"
+            "            color: #0b57d0;\n"
+            "            margin-top: 0;\n"
+            "        }\n"
+            "        .ai-marker {\n"
+            "            color: #6c757d;\n"
+            "            font-size: 11px;\n"
+            "        }\n"
+            "        .ai-attribution {\n"
+            "            color: #6c757d;\n"
+            "            font-size: 11px;\n"
+            "            font-style: italic;\n"
+            "        }\n"
+            "        .ai-team {\n"
+            f"            color: {color};\n"
+            "            font-weight: 700;\n"
+            "        }\n"
+        )
+
+    def _format_ai_summary(self, ai_summary: AIRecapResult, summary: SeasonSummary) -> str:
+        """Format the AI section, or the notice that stands in for it."""
+        if isinstance(ai_summary, AISummaryUnavailable):
+            return f"""
+        <div class="alert-box">
+            {escape_html(ai_summary.notice)}
+        </div>
+"""
+
+        matcher = ai_team_matcher(
+            ai_team_names(summary.regular_season.final_standings, summary.championship)
+        )
+        parts: list[str] = [
+            '        <div class="ai-summary">',
+            "            <h2>🤖 Commissioner's Take (AI-generated)</h2>",
+            '            <p class="ai-marker"><strong>AI-generated text</strong> - not a league record.</p>',
+            f"            <p><strong>{highlight_teams(ai_summary.headline, matcher)}</strong></p>",
+        ]
+        parts.extend(
+            f"            <p>{highlight_teams(paragraph, matcher)}</p>"
+            for paragraph in ai_summary.overview
+        )
+        for league in ai_summary.leagues:
+            parts.append(f"            <h3>{escape_html(league.league)}</h3>")
+            parts.extend(
+                f"            <p>{highlight_teams(paragraph, matcher)}</p>"
+                for paragraph in league.paragraphs
+            )
+            if league.bullets:
+                parts.append("            <ul>")
+                parts.extend(
+                    f"                <li>{highlight_teams(bullet, matcher)}</li>"
+                    for bullet in league.bullets
+                )
+                parts.append("            </ul>")
+
+        if ai_summary.teams:
+            parts.append("            <h3>Team by team</h3>")
+            parts.append("            <ul>")
+            parts.extend(
+                f"                <li><strong>{escape_html(line.team)}</strong> — "
+                f"{highlight_teams(line.line, matcher)}</li>"
+                for line in ai_summary.teams
+            )
+            parts.append("            </ul>")
+
+        parts.append(f"            <p>{highlight_teams(ai_summary.season_note, matcher)}</p>")
+        parts.append(
+            '            <p class="ai-attribution">'
+            f"Generated by {escape_html(ai_summary.provenance.model)} · AI-generated text</p>"
+        )
+        parts.append("        </div>")
+        return "\n".join(parts) + "\n"

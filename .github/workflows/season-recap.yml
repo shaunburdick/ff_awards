@@ -25,6 +25,10 @@ on:
         description: 'Optional note for season recap (e.g., "Thanks for a great season!")'
         required: false
         type: string
+      recap_prompt:
+        description: 'Optional end-of-season instructions for the AI take (single line; leave empty for the default)'
+        required: false
+        type: string
       force_generation:
         description: 'Force generation even if season incomplete (for testing)'
         required: false
@@ -33,6 +37,19 @@ on:
 
 env:
   PYTHONUNBUFFERED: 1
+  # Key-only guard, the same expression the weekly report uses: `secrets` cannot
+  # be referenced in `if:` (it evaluates empty there and would silently disable
+  # the feature), so this renders the literal true/false and the .env step reads it.
+  AI_SUMMARY_ENABLED: ${{ secrets.AI_SUMMARY_API_KEY != '' }}
+  # Optional settings come from repository variables; unset renders empty and the
+  # loader reads blank as "use the default".
+  AI_SUMMARY_BASE_URL: ${{ vars.AI_SUMMARY_BASE_URL }}
+  AI_SUMMARY_MODEL: ${{ vars.AI_SUMMARY_MODEL }}
+  AI_SUMMARY_TIMEOUT: ${{ vars.AI_SUMMARY_TIMEOUT }}
+  AI_SUMMARY_MAX_TOKENS: ${{ vars.AI_SUMMARY_MAX_TOKENS }}
+  AI_SUMMARY_REASONING_EFFORT: ${{ vars.AI_SUMMARY_REASONING_EFFORT }}
+  AI_SUMMARY_MAX_PROMPT_CHARS: ${{ vars.AI_SUMMARY_MAX_PROMPT_CHARS }}
+  AI_RECAP_MAX_TOKENS: ${{ vars.AI_RECAP_MAX_TOKENS }}
 
 jobs:
   generate-season-recap:
@@ -65,8 +82,19 @@ jobs:
           echo "ESPN_S2=${{ secrets.ESPN_S2 }}" >> .env
         fi
 
+        if [ "$AI_SUMMARY_ENABLED" = "true" ]; then
+          echo "AI_SUMMARY_ENABLED=true" >> .env
+          echo "AI_SUMMARY_API_KEY=${{ secrets.AI_SUMMARY_API_KEY }}" >> .env
+        fi
+
+        # The narrative step reads these from the environment below, never .env:
+        # the recap prompt may be long and belongs to the run, not to a file.
+
     - name: Generate season recap report
       id: generate-report
+      env:
+        # The end-of-season prompt is a run input, then a variable, then a secret.
+        AI_RECAP_USER_PROMPT: ${{ inputs.recap_prompt || vars.AI_RECAP_USER_PROMPT || secrets.AI_RECAP_USER_PROMPT }}
       run: |
         # Hardcoded note for season recap (set to empty string to disable)
         # Example: HARDCODED_NOTE="Thanks for an amazing season! See you next year! 🏆"
