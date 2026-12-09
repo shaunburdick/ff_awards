@@ -434,13 +434,16 @@ For private leagues, you need ESPN authentication cookies:
    uv run ff-tracker 123456 --private
    ```
 
-### AI Summary (Optional, `ff-tracker` Only)
+### AI Summary (Optional, all three reports)
 
-`ff-tracker` can append a short AI-written "commissioner's take" between the
-weekly highlights and the season-long challenges, in every format that has a
-position (JSON keeps a top-level `ai_summary` key). It is off by default, labelled
-AI-generated wherever it appears, and can never change a deterministic value: if
-the narrative cannot be generated the report ships without it and says so.
+Each report can append an AI-written "commissioner's take": `ff-tracker` puts a
+weekly take between the weekly highlights and the season-long challenges,
+`ff-championship` puts one flat take after the Week 17 leaderboard, and
+`ff-season-recap` opens with an overview plus a line on every team's season. All
+three render in every format that has a position (JSON keeps a top-level
+`ai_summary` key). The feature is off by default, labelled AI-generated wherever
+it appears, and can never change a deterministic value: if the narrative cannot be
+generated the report ships without it and says so.
 
 ```env
 AI_SUMMARY_ENABLED=true
@@ -458,6 +461,8 @@ AI_SUMMARY_API_KEY=your_opencode_api_key_here
 | `AI_SUMMARY_REASONING_EFFORT` | unset | Optional `low\|medium\|high`; sent as `reasoning_effort` only when set, and an endpoint that ignores it is not an error |
 | `AI_SUMMARY_MAX_PROMPT_CHARS` | `8000` | Size cap for the instructions below |
 | `AI_SUMMARY_USER_PROMPT` | empty | Free-form instructions appended to the system prompt, sent verbatim |
+| `AI_RECAP_USER_PROMPT` | empty | Extra end-of-season instructions, appended after the standing prompt for `ff-championship` and `ff-season-recap` only |
+| `AI_RECAP_MAX_TOKENS` | `16000` | The recap's reply budget: one reply holds an overview and a line per team |
 | `AI_MEMORY_ENABLED` | `false` | Opt-in memory log; inert while `AI_SUMMARY_ENABLED` is off |
 | `AI_MEMORY_GIST_ID` | none | Id of the secret gist holding `memory.json`, required when memory is on |
 | `AI_MEMORY_GIST_TOKEN` | none | Token with Gists read and write, never printed, required when memory is on |
@@ -513,15 +518,17 @@ string inputs are single-line, so keep a multi-line standing prompt in the
 variable or the secret; a dispatch input is also visible in the run's inputs, so
 never put a secret in it.
 
-### AI Memory (optional, `ff-tracker` only)
+### AI Memory (optional, read by `ff-tracker` and `ff-season-recap`)
 
 With `AI_MEMORY_ENABLED=true` and a gist configured, the weekly report keeps a
 log of what it published: one file, `memory.json`, in one secret gist, with one
 entry per week holding that week's summary verbatim. The whole archive goes into
 the prompt, so a running bit escalates or retires instead of being repeated, and
-the take can cite an earlier week it already wrote about. It is off by default;
-off means no store call, no prompt change and output identical to a run without
-it.
+the take can cite an earlier week it already wrote about. The season recap reads
+the same archive when memory is on, so its year-end take can call back to those
+storylines — but it never writes: the log stays the weekly report's, and a recap
+run leaves the file untouched. Memory is off by default; off means no store call,
+no prompt change and output identical to a run without it.
 
 **What the file never contains:** the archive is this tool's own published prose
 and week tags only — no standings, scores, projections, digest, prompt, API key,

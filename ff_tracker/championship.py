@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -33,9 +34,12 @@ from .cli_utils import (
     parse_league_ids_from_arg,
     setup_logging,
 )
-from .config import create_config
+from .config import AISummaryConfig, create_config, load_ai_summary_config
 from .display import BaseFormatter, create_formatter
 from .exceptions import FFTrackerError
+from .models import AIReportNarrative, AISummaryUnavailable, ChampionshipLeaderboard
+from .services.ai_client import OpenAICompatibleClient
+from .services.ai_summary_service import AISummaryService
 from .services.championship_service import ChampionshipService
 from .services.espn_service import ESPNService
 from .services.roster_validator import RosterValidator
@@ -162,6 +166,25 @@ Environment Variables:
     return parser
 
 
+def build_ai_take(
+    ai_config: AISummaryConfig, leaderboard: ChampionshipLeaderboard
+) -> AIReportNarrative | None:
+    """
+    Generate the championship take once, or ``None`` when the feature is off.
+
+    One call per run, before rendering, so every format embeds the same text.
+    """
+    if not ai_config.enabled:
+        return None
+
+    take = AISummaryService(ai_config, OpenAICompatibleClient(ai_config)).generate_championship(
+        leaderboard
+    )
+    if isinstance(take, AISummaryUnavailable) and os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning::{take.notice}")
+    return take
+
+
 def mode_leaderboard(
     service: ChampionshipService,
     leagues: list,
@@ -170,6 +193,7 @@ def mode_leaderboard(
     output_format: str,
     year: int,
     format_args_dict: dict[str, dict[str, str]] | None = None,
+    ai_config: AISummaryConfig | None = None,
 ) -> None:
     """
     Display championship leaderboard with detailed rosters.
@@ -182,6 +206,7 @@ def mode_leaderboard(
         output_format: Output format name
         year: Fantasy season year
         format_args_dict: Parsed format arguments dictionary
+        ai_config: AI narrative settings, or None for the modes that skip it
     """
     logger.debug(f"Building championship leaderboard for Week {week}")
 
@@ -197,6 +222,7 @@ def mode_leaderboard(
 
     # Format and display output using the standard formatter
     formatter = get_formatter(output_format, year, merged_args)
+    ai_take = build_ai_take(ai_config, leaderboard) if ai_config is not None else None
     output = formatter.format_output(
         divisions=[],  # No regular season data in championship mode
         challenges=[],  # No season challenges in championship mode
@@ -204,6 +230,7 @@ def mode_leaderboard(
         current_week=week,
         championship=leaderboard,
         championship_rosters=rosters,
+        ai_summary=ai_take,
     )
     print(output)
 
@@ -470,6 +497,10 @@ def main() -> int:
 
         # Execute mode
         if args.mode == "leaderboard":
+            # Only this mode renders a report, so only this mode reads the AI
+            # settings: a malformed variable cannot break a validation run.
+            ai_config = load_ai_summary_config(args.env_file)
+
             # Handle multi-output mode
             if args.output_dir:
                 # Multi-output mode: generate all formats to files
@@ -480,6 +511,7 @@ def main() -> int:
                 leaderboard = championship_service.build_leaderboard(
                     leagues, division_names, args.week
                 )
+                ai_take = build_ai_take(ai_config, leaderboard)
                 winners = championship_service.get_division_winners(leagues, division_names)
                 rosters = [
                     championship_service.get_roster(league, winner, args.week)
@@ -506,6 +538,7 @@ def main() -> int:
                         current_week=args.week,
                         championship=leaderboard,
                         championship_rosters=rosters,
+                        ai_summary=ai_take,
                     )
                     file_path.write_text(output, encoding="utf-8")
                     logger.info(f"Generated {format_name} format: {file_path}")
@@ -521,6 +554,7 @@ def main() -> int:
                     args.format,
                     config.year,
                     format_args_dict,
+                    ai_config,
                 )
         elif args.mode == "check-rosters":
             mode_check_rosters(

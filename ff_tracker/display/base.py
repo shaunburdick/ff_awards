@@ -14,7 +14,8 @@ from enum import Enum
 from typing import Protocol
 
 from ..models import (
-    AISummaryResult,
+    AIRecapResult,
+    AIReportNarrative,
     ChallengeResult,
     ChampionshipLeaderboard,
     DivisionData,
@@ -24,6 +25,7 @@ from ..models import (
 from ..models.championship import ChampionshipRoster
 from ..models.season_summary import SeasonSummary
 from ..services.rankings import rank_overall_teams
+from .ai_text import flatten_text
 
 
 class ReportMode(Enum):
@@ -95,7 +97,7 @@ class OutputFormatter(Protocol):
         current_week: int | None = None,
         championship: ChampionshipLeaderboard | None = None,
         championship_rosters: Sequence[ChampionshipRoster] | None = None,
-        ai_summary: AISummaryResult | None = None,
+        ai_summary: AIReportNarrative | None = None,
     ) -> str:
         """
         Format the complete output for display.
@@ -118,12 +120,13 @@ class OutputFormatter(Protocol):
 class SeasonRecapFormatter(Protocol):
     """Protocol for season recap formatters, which render a whole-season summary."""
 
-    def format(self, summary: SeasonSummary) -> str:
+    def format(self, summary: SeasonSummary, ai_summary: AIRecapResult | None = None) -> str:
         """
         Render a complete season summary for display.
 
         Args:
             summary: Complete season data (regular season, playoffs, championship)
+            ai_summary: AI narrative or its unavailability notice (optional)
 
         Returns:
             Formatted output string
@@ -249,7 +252,7 @@ class BaseFormatter(ABC):
         current_week: int | None = None,
         championship: ChampionshipLeaderboard | None = None,
         championship_rosters: Sequence[ChampionshipRoster] | None = None,
-        ai_summary: AISummaryResult | None = None,
+        ai_summary: AIReportNarrative | None = None,
     ) -> str:
         """
         Format the complete output for display.
@@ -291,7 +294,7 @@ class BaseFormatter(ABC):
 
     def _flatten_text(self, text: str) -> str:
         """Flatten tabs and newlines into single spaces so one field stays one line."""
-        return " ".join(text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split())
+        return flatten_text(text)
 
     def _truncate_text(self, text: str, max_length: int) -> str:
         """Truncate text to maximum length, preserving readability."""

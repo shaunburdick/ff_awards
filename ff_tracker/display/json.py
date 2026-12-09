@@ -4,7 +4,8 @@ import json
 from collections.abc import Sequence
 
 from ..models import (
-    AISummaryResult,
+    AIChampionshipTake,
+    AIReportNarrative,
     AISummaryUnavailable,
     ChallengeResult,
     ChampionshipLeaderboard,
@@ -56,7 +57,7 @@ class JsonFormatter(BaseFormatter):
         current_week: int | None = None,
         championship: ChampionshipLeaderboard | None = None,
         championship_rosters: Sequence[ChampionshipRoster] | None = None,
-        ai_summary: AISummaryResult | None = None,
+        ai_summary: AIReportNarrative | None = None,
     ) -> str:
         """Format results as JSON string."""
         # Get format arguments
@@ -168,7 +169,7 @@ class JsonFormatter(BaseFormatter):
         indent = 2 if pretty else None
         return json.dumps(data, indent=indent, ensure_ascii=False)
 
-    def _serialize_ai_summary(self, ai_summary: AISummaryResult) -> dict[str, object]:
+    def _serialize_ai_summary(self, ai_summary: AIReportNarrative) -> dict[str, object]:
         """Serialize the narrative or its notice; the notice text is the error value."""
         if isinstance(ai_summary, AISummaryUnavailable):
             return {"error": ai_summary.notice}
@@ -187,6 +188,15 @@ class JsonFormatter(BaseFormatter):
             provenance["memory_read"] = ai_summary.provenance.memory_read
             provenance["memory_write"] = ai_summary.provenance.memory_write
             provenance["memory_weeks"] = ai_summary.provenance.memory_weeks
+
+        if isinstance(ai_summary, AIChampionshipTake):
+            return {
+                "headline": ai_summary.headline,
+                "paragraphs": list(ai_summary.paragraphs),
+                "bullets": list(ai_summary.bullets),
+                "season_note": ai_summary.season_note,
+                "provenance": provenance,
+            }
 
         return {
             "headline": ai_summary.headline,
