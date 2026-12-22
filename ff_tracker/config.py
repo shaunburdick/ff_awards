@@ -210,10 +210,10 @@ DEFAULT_AI_BASE_URL = "https://opencode.ai/inference/openai/v1"
 # tokens. The old default remains selectable through AI_SUMMARY_MODEL.
 DEFAULT_AI_MODEL = "deepseek-v4.1-flash"
 DEFAULT_AI_TIMEOUT = 120
-DEFAULT_AI_MAX_TOKENS = 8000
+DEFAULT_AI_MAX_TOKENS = 16000
 # The recap's one reply holds an overview, every division and a line per team;
 # at 30 teams the weekly budget is too tight once reasoning is added.
-DEFAULT_AI_RECAP_MAX_TOKENS = 16000
+DEFAULT_AI_RECAP_MAX_TOKENS = 32000
 DEFAULT_AI_MAX_PROMPT_CHARS = 8000
 
 _AI_BOOL_VALUES = {"true", "1", "yes", "on", "false", "0", "no", "off"}

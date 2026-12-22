@@ -663,8 +663,8 @@ class TestAISummaryBudgetAndEffort:
         assert load_ai_summary_config().model == "deepseek-v4.1-flash"
         assert DEFAULT_AI_MODEL == "deepseek-v4.1-flash"
 
-    def test_max_tokens_defaults_to_eight_thousand(self) -> None:
-        assert load_ai_summary_config().max_tokens == DEFAULT_AI_MAX_TOKENS == 8000
+    def test_max_tokens_defaults_to_sixteen_thousand(self) -> None:
+        assert load_ai_summary_config().max_tokens == DEFAULT_AI_MAX_TOKENS == 16000
 
     def test_max_tokens_is_read_from_the_environment(
         self, enabled_env: None, monkeypatch: pytest.MonkeyPatch

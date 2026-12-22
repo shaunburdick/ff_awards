@@ -91,7 +91,7 @@ class TestRequestShape:
 
         body = json.loads(_body(request).decode("utf-8"))
         assert body["model"] == DEFAULT_AI_MODEL
-        assert body["max_tokens"] == DEFAULT_AI_MAX_TOKENS == 8000
+        assert body["max_tokens"] == DEFAULT_AI_MAX_TOKENS == 16000
         assert body["messages"] == [
             {"role": "system", "content": "You are a commissioner."},
             {"role": "user", "content": '{"week": 6}'},

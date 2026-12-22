@@ -457,12 +457,12 @@ AI_SUMMARY_API_KEY=your_opencode_api_key_here
 | `AI_SUMMARY_BASE_URL` | `https://opencode.ai/inference/openai/v1` | OpenAI-compatible endpoint root |
 | `AI_SUMMARY_MODEL` | `deepseek-v4.1-flash` | Model id, reported in JSON provenance and the attribution line |
 | `AI_SUMMARY_TIMEOUT` | `120` | Per-socket-read timeout in seconds |
-| `AI_SUMMARY_MAX_TOKENS` | `8000` | Sent as the request's `max_tokens`; too small a budget for the chosen model shows up as a truncation notice |
+| `AI_SUMMARY_MAX_TOKENS` | `16000` | Sent as the request's `max_tokens`; too small a budget for the chosen model shows up as a truncation notice |
 | `AI_SUMMARY_REASONING_EFFORT` | unset | Optional `low\|medium\|high`; sent as `reasoning_effort` only when set, and an endpoint that ignores it is not an error |
 | `AI_SUMMARY_MAX_PROMPT_CHARS` | `8000` | Size cap for the instructions below |
 | `AI_SUMMARY_USER_PROMPT` | empty | Free-form instructions appended to the system prompt, sent verbatim |
 | `AI_RECAP_USER_PROMPT` | empty | Extra end-of-season instructions, appended after the standing prompt for `ff-championship` and `ff-season-recap` only |
-| `AI_RECAP_MAX_TOKENS` | `16000` | The recap's reply budget: one reply holds an overview and a line per team |
+| `AI_RECAP_MAX_TOKENS` | `32000` | The recap's reply budget: one reply holds an overview and a line per team |
 | `AI_MEMORY_ENABLED` | `false` | Opt-in memory log; inert while `AI_SUMMARY_ENABLED` is off |
 | `AI_MEMORY_GIST_ID` | none | Id of the secret gist holding `memory.json`, required when memory is on |
 | `AI_MEMORY_GIST_TOKEN` | none | Token with Gists read and write, never printed, required when memory is on |
@@ -485,7 +485,7 @@ publish belongs in the secret.
 ```bash
 # The settings are repository variables, e.g.
 gh variable set AI_SUMMARY_MODEL --body "deepseek-v4.1-flash"
-gh variable set AI_SUMMARY_MAX_TOKENS --body "8000"
+gh variable set AI_SUMMARY_MAX_TOKENS --body "16000"
 
 # The prompt: choose ONE of these. A variable is readable in settings and
 # unmasked in logs; a secret is masked. Do not set both.

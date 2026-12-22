@@ -142,7 +142,7 @@ class TestChampionshipTake:
         assert digest["champion"]["margin_over_runner_up"] == pytest.approx(15.15)
         assert "finals" not in digest
         assert "standings" not in digest
-        assert request.max_tokens == 8000
+        assert request.max_tokens == 16000
         assert CHAMPIONSHIP_SYSTEM_PROMPT.splitlines()[0] in request.system_prompt
         assert take.provenance.memory_read is None
         assert take.provenance.team_lines is None
