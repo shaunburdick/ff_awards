@@ -201,10 +201,10 @@ class TestHappyPath:
         assert digest["week"] == 6
         assert len(digest["leagues"]) == 2
 
-    def test_max_tokens_defaults_to_eight_thousand(self) -> None:
+    def test_max_tokens_defaults_to_sixteen_thousand(self) -> None:
         service, client = _service(_response())
         _generate(service)
-        assert client.requests[0].max_tokens == DEFAULT_AI_MAX_TOKENS == 8000
+        assert client.requests[0].max_tokens == DEFAULT_AI_MAX_TOKENS == 16000
 
     def test_budget_and_effort_come_from_configuration(self) -> None:
         """AC-010: a non-default budget and an upper-case effort reach the request."""

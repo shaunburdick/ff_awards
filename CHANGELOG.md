@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-22
+
+### Changed - AI reply-token defaults
+- **The default reply budgets are larger.** `AI_SUMMARY_MAX_TOKENS` now
+  defaults to `16000` (was `8000`) and `AI_RECAP_MAX_TOKENS` to `32000` (was
+  `16000`), because the report occasionally showed `AI summary unavailable:
+  finish_reason=length. The report is unaffected.` when the configured reply
+  budget was exhausted before the provider finished. `AI_SUMMARY_MAX_PROMPT_CHARS`
+  (default `8000`) is unchanged, as are the model, timeout and retry behaviour;
+  a repository variable still overrides either default.
+
 ## [3.6.0] - 2026-10-28 (Season Memory)
 
 ### Added - Season context in the take
