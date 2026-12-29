@@ -88,10 +88,19 @@ class ChallengeCalculator:
         return teams
 
     def _combine_games(self, divisions: Sequence[DivisionData]) -> list[GameResult]:
-        """Combine all games from multiple divisions."""
+        """Combine regular-season games from multiple divisions.
+
+        Playoff weeks (week > division.reg_season_count) are excluded so the
+        season challenges count regular-season games only. Divisions without
+        a known boundary (reg_season_count is None) keep all games.
+        """
         games: list[GameResult] = []
         for division in divisions:
-            games.extend(division.games)
+            reg_season_count = division.reg_season_count
+            if reg_season_count is None:
+                games.extend(division.games)
+            else:
+                games.extend(game for game in division.games if game.week <= reg_season_count)
         return games
 
     def _find_owner_for_team(

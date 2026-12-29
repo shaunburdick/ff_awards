@@ -328,6 +328,118 @@ class TestCalculateAllChallenges:
         assert results[4].winner == "Data Unavailable"
 
 
+class TestRegularSeasonBoundary:
+    """Season challenges must ignore playoff weeks (week > reg_season_count)."""
+
+    def test_playoff_games_do_not_change_season_challenges(
+        self, sample_owner_alice: Owner, sample_owner_bob: Owner
+    ) -> None:
+        """Playoff extremes in weeks 15-16 must not win any season challenge."""
+        charlie = Owner(
+            display_name="Charlie", first_name="Charlie", last_name="Brown", id="charlie789"
+        )
+        delta = Owner(display_name="Delta", first_name="Delta", last_name="Doe", id="delta000")
+        teams = [
+            TeamStats(
+                name="Alpha",
+                owner=sample_owner_alice,
+                points_for=1400.00,
+                points_against=1200.00,
+                wins=10,
+                losses=2,
+                division="League A",
+            ),
+            TeamStats(
+                name="Bravo",
+                owner=sample_owner_bob,
+                points_for=1300.00,
+                points_against=1250.00,
+                wins=5,
+                losses=7,
+                division="League A",
+            ),
+            TeamStats(
+                name="Charlie",
+                owner=charlie,
+                points_for=900.00,
+                points_against=1000.00,
+                wins=4,
+                losses=8,
+                division="League A",
+            ),
+            TeamStats(
+                name="Delta",
+                owner=delta,
+                points_for=850.00,
+                points_against=1050.00,
+                wins=3,
+                losses=9,
+                division="League A",
+            ),
+        ]
+
+        def game(
+            team_name: str, score: float, opponent_name: str, opponent_score: float, week: int
+        ) -> GameResult:
+            return GameResult(
+                team_name=team_name,
+                score=score,
+                opponent_name=opponent_name,
+                opponent_score=opponent_score,
+                won=score > opponent_score,
+                week=week,
+                margin=abs(score - opponent_score),
+                division="League A",
+            )
+
+        games = [
+            # Regular season (weeks 1-4) extremes
+            game("Alpha", 180.00, "Bravo", 100.00, 1),
+            game("Bravo", 100.00, "Alpha", 180.00, 1),
+            game("Alpha", 175.00, "Bravo", 170.00, 2),
+            game("Bravo", 170.00, "Alpha", 175.00, 2),
+            game("Alpha", 120.00, "Bravo", 110.00, 3),
+            game("Bravo", 110.00, "Alpha", 120.00, 3),
+            game("Bravo", 121.00, "Alpha", 120.75, 4),
+            game("Alpha", 120.75, "Bravo", 121.00, 4),
+            # Playoff weeks (15-16) extremes that would win every challenge
+            game("Alpha", 250.00, "Bravo", 240.00, 15),
+            game("Bravo", 240.00, "Alpha", 250.00, 15),
+            game("Charlie", 100.00, "Delta", 99.90, 15),
+            game("Delta", 99.90, "Charlie", 100.00, 15),
+            game("Bravo", 50.00, "Alpha", 49.00, 16),
+            game("Alpha", 49.00, "Bravo", 50.00, 16),
+        ]
+        division = DivisionData(
+            league_id=123456,
+            name="League A",
+            teams=teams,
+            games=games,
+            weekly_games=[],
+            weekly_players=[],
+            playoff_bracket=None,
+            reg_season_count=14,
+        )
+
+        calculator = ChallengeCalculator()
+        results = calculator.calculate_all_challenges([division])
+
+        assert results[0].winner == "Alpha"
+        assert results[0].value == "1400.00"
+        assert results[1].winner == "Alpha"
+        assert "180.00" in results[1].description
+        assert "Week 1" in results[1].description
+        assert results[2].winner == "Bravo"
+        assert "170.00" in results[2].description
+        assert "Week 2" in results[2].description
+        assert results[3].winner == "Alpha"
+        assert "120.00" in results[3].description
+        assert "Week 3" in results[3].description
+        assert results[4].winner == "Bravo"
+        assert results[4].value == "0.25"
+        assert "Week 4" in results[4].description
+
+
 class TestMostPointsOverall:
     """Tests for Challenge 1: Most Points Overall."""
 
