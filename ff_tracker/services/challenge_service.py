@@ -100,9 +100,7 @@ class ChallengeCalculator:
             if reg_season_count is None:
                 games.extend(division.games)
             else:
-                games.extend(
-                    game for game in division.games if game.week <= reg_season_count
-                )
+                games.extend(game for game in division.games if game.week <= reg_season_count)
         return games
 
     def _find_owner_for_team(
