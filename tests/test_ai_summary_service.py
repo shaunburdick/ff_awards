@@ -16,6 +16,7 @@ from ai_fakes import (
     FakeAIClient,
     FakeMemoryStore,
     FakeTransport,
+    SequenceAIClient,
     make_championship,
     make_championship_divisions,
     make_division,
@@ -49,7 +50,6 @@ from ff_tracker.models import (
     ChampionshipLeaderboard,
     DivisionData,
 )
-from ff_tracker.services.ai_client import AIRequest
 from ff_tracker.services.ai_digest import build_digest, history_week_count
 from ff_tracker.services.ai_memory import MemorySession, parse_archive, serialize_archive
 from ff_tracker.services.ai_summary_service import (
@@ -114,21 +114,6 @@ def _response(
         "season_note": season_note,
     }
     return json.dumps(payload)
-
-
-class SequenceClient:
-    """Returns a canned response per call, or raises a canned error."""
-
-    def __init__(self, *responses: str | AISummaryError) -> None:
-        self.responses: list[str | AISummaryError] = list(responses)
-        self.requests: list[AIRequest] = []
-
-    def complete(self, request: AIRequest) -> str:
-        self.requests.append(request)
-        item = self.responses.pop(0)
-        if isinstance(item, AISummaryError):
-            raise item
-        return item
 
 
 def _service(
@@ -356,15 +341,15 @@ class TestFailureDegradation:
 
 
 class TestRetry:
-    """AC-019..AC-022: one retry, contract failures only, same request object."""
+    """AC-019..AC-022, AC-041, AC-042: one shared retry, same request object."""
 
     def _service_with(
         self, *responses: str | AISummaryError
-    ) -> tuple[AISummaryService, SequenceClient]:
-        client = SequenceClient(*responses)
+    ) -> tuple[AISummaryService, SequenceAIClient]:
+        client = SequenceAIClient(*responses)
         return AISummaryService(_config(), client), client
 
-    def _invalid_then_valid(self) -> tuple[AISummaryService, SequenceClient]:
+    def _invalid_then_valid(self) -> tuple[AISummaryService, SequenceAIClient]:
         four = [*_two_sections(), _league_section(LEAGUE_B)]
         return self._service_with(_response(leagues=four), _response())
 
@@ -405,17 +390,67 @@ class TestRetry:
         assert len(client.requests) == 2
         assert result.provenance.attempts == 2
 
+    @pytest.mark.parametrize("status", [502, 503, 504])
+    def test_gateway_failure_then_success_retries_once(self, status: int) -> None:
+        service, client = self._service_with(
+            AIHTTPError(status=status, host="opencode.ai", model="deepseek-v4.1-flash"),
+            _response(),
+        )
+        result = _generate(service)
+
+        assert isinstance(result, AISummary)
+        assert len(client.requests) == 2
+        assert client.requests[0] is client.requests[1]
+        assert result.provenance.attempts == 2
+
+    @pytest.mark.parametrize("first,second", [(504, 502), (502, 503), (503, 504)])
+    def test_two_gateway_failures_stop_after_two_calls(self, first: int, second: int) -> None:
+        service, client = self._service_with(
+            AIHTTPError(status=first, host="opencode.ai", model="deepseek-v4.1-flash"),
+            AIHTTPError(status=second, host="opencode.ai", model="deepseek-v4.1-flash"),
+        )
+        result = _generate(service)
+
+        assert isinstance(result, AISummaryUnavailable)
+        assert result.reason == f"HTTP {second} (model deepseek-v4.1-flash at opencode.ai)"
+        assert len(client.requests) == 2
+
+    def test_gateway_then_contract_failure_stops_after_two_calls(self) -> None:
+        four = [*_two_sections(), _league_section(LEAGUE_B)]
+        service, client = self._service_with(
+            AIHTTPError(status=504, host="opencode.ai", model="deepseek-v4.1-flash"),
+            _response(leagues=four),
+        )
+        result = _generate(service)
+
+        assert isinstance(result, AISummaryUnavailable)
+        assert result.reason == "league count mismatch (2 leagues, 3 sections)"
+        assert len(client.requests) == 2
+
+    def test_contract_then_gateway_failure_stops_after_two_calls(self) -> None:
+        four = [*_two_sections(), _league_section(LEAGUE_B)]
+        service, client = self._service_with(
+            _response(leagues=four),
+            AIHTTPError(status=503, host="opencode.ai", model="deepseek-v4.1-flash"),
+        )
+        result = _generate(service)
+
+        assert isinstance(result, AISummaryUnavailable)
+        assert result.reason == "HTTP 503 (model deepseek-v4.1-flash at opencode.ai)"
+        assert len(client.requests) == 2
+
     @pytest.mark.parametrize(
         "error",
         [
             AIHTTPError(status=500, host="opencode.ai", model="deepseek-v4.1-flash"),
+            AIHTTPError(status=410, host="opencode.ai", model="deepseek-v4.1-flash"),
             AITransportError(host="opencode.ai"),
             AITimeoutError(seconds=120),
             AITruncationError(),
         ],
-        ids=["http-500", "transport", "timeout", "truncation"],
+        ids=["http-500", "http-410", "transport", "timeout", "truncation"],
     )
-    def test_non_contract_failures_are_not_retried(self, error: AISummaryError) -> None:
+    def test_non_retryable_failures_are_not_retried(self, error: AISummaryError) -> None:
         service, client = self._service_with(error)
         result = _generate(service)
 

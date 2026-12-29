@@ -668,6 +668,22 @@ class FakeAIClient:
         return self.response
 
 
+class SequenceAIClient:
+    """An ``AIClient`` that answers each call from a canned sequence."""
+
+    def __init__(self, *responses: str | AISummaryError) -> None:
+        self.responses: list[str | AISummaryError] = list(responses)
+        self.requests: list[AIRequest] = []
+
+    def complete(self, request: AIRequest) -> str:
+        """Record the request, then return or raise the next canned item."""
+        self.requests.append(request)
+        item = self.responses.pop(0)
+        if isinstance(item, AISummaryError):
+            raise item
+        return item
+
+
 class FakeTransport:
     """An ``HTTPTransport`` that records requests and returns bytes or raises."""
 
