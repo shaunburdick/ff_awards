@@ -73,7 +73,7 @@ class AIProvenance:
     prompt_sha: str
     generated_at: str  # ISO 8601 UTC
     truncated: bool = False
-    # 1, or 2 when one contract-failure retry was spent on sampling noise.
+    # 1, or 2 when FR-003's one shared retry was spent.
     attempts: int = 1
     # Distinct weeks every league's history block carried, unioned (FR-011).
     history_weeks: int = 0

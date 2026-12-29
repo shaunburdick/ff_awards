@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from typing import TypedDict, TypeVar
 
 from ..config import AISummaryConfig
-from ..exceptions import AIContractError, AISummaryError
+from ..exceptions import AIContractError, AIHTTPError, AISummaryError
 from ..models import (
     TEAM_LINES_DROPPED,
     TEAM_LINES_RENDERED,
@@ -49,6 +49,9 @@ from .ai_memory import MemoryEntry, MemorySession
 logger = logging.getLogger(__name__)
 
 AttemptedT = TypeVar("AttemptedT")
+
+# FR-003's gateway class: the only HTTP statuses that spend the one shared retry.
+GATEWAY_RETRY_STATUSES: frozenset[int] = frozenset({502, 503, 504})
 
 INSTRUCTIONS_HEADING = "### COMMISSIONER'S INSTRUCTIONS"
 RECAP_INSTRUCTIONS_HEADING = "### END-OF-SEASON INSTRUCTIONS"
@@ -405,12 +408,14 @@ class AISummaryService:
         """
         Build, send, parse, match and normalise one narrative.
 
-        At most one retry, and only for a contract failure: malformed JSON, a
-        wrong shape, a league count or name mismatch, or an empty required
-        field. Those are sampling noise. HTTP errors, transport failures,
-        timeouts and truncation are not retried — the second attempt would fail
-        identically at the same cost. The retry reuses the same request
-        object, so prompt, payload, model and budget are unchanged.
+        At most one retry, from one shared budget spent by either of two
+        failure classes: a contract failure (malformed JSON, a wrong shape, a
+        league count or name mismatch, or an empty required field — sampling
+        noise) or a transient gateway HTTP error in
+        ``GATEWAY_RETRY_STATUSES``. Whichever class spends it, the budget is
+        spent. Every other HTTP status, transport failures, timeouts and
+        truncation are not retried. The retry reuses the same request object,
+        so prompt, payload, model and budget are unchanged.
         """
         # One read, before the digest and the request: the archive is prompt
         # input, and a failed read simply means the take is written without it.
@@ -538,8 +543,10 @@ class AISummaryService:
         )
         logger.debug("AI recap system prompt:\n%s", logged_prompt)
 
-        # One retry covers both a contract failure and an incomplete team block:
-        # a second incomplete answer drops the block rather than the narrative.
+        # One shared retry covers a contract failure, a gateway HTTP error and
+        # an incomplete team block: a second incomplete answer drops the block
+        # rather than the narrative, while a second failure of either error
+        # class raises as the FR-006 notice.
         attempts = 1
         while True:
             try:
@@ -550,10 +557,9 @@ class AISummaryService:
                     break
                 logger.debug("AI recap team lines incomplete; retrying once")
                 attempts = 2
-            except AIContractError:
-                if attempts >= 2:
+            except AISummaryError as e:
+                if not _should_retry(e, attempts):
                     raise
-                logger.debug("AI summary contract failure; retrying once")
                 attempts = 2
 
         take = self._normalise_recap(raw, matched, teams, complete, attempts, instructions)
@@ -573,7 +579,10 @@ class AISummaryService:
         self, request: AIRequest, parse: Callable[[str], AttemptedT]
     ) -> tuple[AttemptedT, int]:
         """
-        Send the request, retrying once and only for a contract failure.
+        Send the request, retrying once for a contract failure or a gateway error.
+
+        The two classes share the one budget ``_should_retry`` guards, so a
+        mixed sequence still stops at two attempts.
 
         Returns:
             The parser's value and the attempts spent, for ``provenance.attempts``.
@@ -582,12 +591,9 @@ class AISummaryService:
         while True:
             try:
                 return parse(self._client.complete(request)), attempts
-            except AIContractError:
-                if attempts >= 2:
+            except AISummaryError as e:
+                if not _should_retry(e, attempts):
                     raise
-                # DEBUG carries no prompt or payload, and provenance.attempts
-                # records the retry for the archive (FR-009).
-                logger.debug("AI summary contract failure; retrying once")
                 attempts = 2
 
     def _parse_response(self, content: str) -> _RawNarrative:
@@ -822,6 +828,26 @@ class AISummaryService:
                 team_lines=TEAM_LINES_RENDERED if complete else TEAM_LINES_DROPPED,
             ),
         )
+
+
+def _should_retry(error: AISummaryError, attempts: int) -> bool:
+    """
+    Whether ``error`` may spend FR-003's one shared retry.
+
+    A contract failure (sampling noise) or a gateway HTTP error spends it;
+    every other failure never does, and nothing spends it twice. The DEBUG
+    line carries no prompt or payload, and ``provenance.attempts`` records
+    the retry for the archive (FR-009).
+    """
+    if attempts >= 2:
+        return False
+    if isinstance(error, AIContractError):
+        logger.debug("AI summary contract failure; retrying once")
+        return True
+    if isinstance(error, AIHTTPError) and error.status in GATEWAY_RETRY_STATUSES:
+        logger.debug("AI summary gateway HTTP %s; retrying once", error.status)
+        return True
+    return False
 
 
 def _utc_now() -> str:

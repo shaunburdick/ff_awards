@@ -103,7 +103,7 @@ class TestAIProvenance:
 
 
 class TestAttempts:
-    """provenance.attempts records whether the one contract retry was spent."""
+    """provenance.attempts records whether the one shared retry was spent."""
 
     def test_defaults_to_one(self) -> None:
         assert _provenance().attempts == 1

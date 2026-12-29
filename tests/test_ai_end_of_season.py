@@ -10,6 +10,7 @@ from ai_fakes import (
     LEAGUE_A,
     FakeAIClient,
     FakeMemoryStore,
+    SequenceAIClient,
     make_championship,
     make_championship_take,
     make_memory_archive,
@@ -187,6 +188,19 @@ class TestChampionshipTake:
         assert isinstance(take, AISummaryUnavailable)
         assert take.reason.startswith("HTTP 500")
 
+    def test_a_gateway_failure_then_success_retries_once(self) -> None:
+        """AC-041: the championship path spends the same shared retry."""
+        client = SequenceAIClient(
+            AIHTTPError(status=504, host="example.test", model="m"), _flat_response()
+        )
+
+        take = AISummaryService(_config(), client).generate_championship(make_championship())
+
+        assert isinstance(take, AIChampionshipTake)
+        assert len(client.requests) == 2
+        assert client.requests[0] is client.requests[1]
+        assert take.provenance.attempts == 2
+
 
 class TestRecapTake:
     def test_digest_carries_the_whole_season(self) -> None:
@@ -236,6 +250,38 @@ class TestRecapTake:
         assert take.provenance.team_lines == "dropped"
         assert take.provenance.attempts == 2
         assert take.overview
+
+    def test_a_gateway_then_incomplete_teams_drops_the_block(self) -> None:
+        """AC-042: the gateway error spends the retry, so incompleteness drops."""
+        summary = make_season_summary()
+        missing = _standings_order(summary)[0]
+        client = SequenceAIClient(
+            AIHTTPError(status=504, host="example.test", model="m"),
+            json.dumps(_recap_payload(summary, drop=missing)),
+        )
+
+        take = AISummaryService(_config(), client).generate_recap(summary)
+
+        assert isinstance(take, AIRecapTake)
+        assert len(client.requests) == 2
+        assert take.teams == []
+        assert take.provenance.team_lines == "dropped"
+        assert take.provenance.attempts == 2
+
+    def test_incomplete_teams_then_a_gateway_failure_is_the_notice(self) -> None:
+        """AC-042: no narrative renders on the second failure, so nothing drops."""
+        summary = make_season_summary()
+        missing = _standings_order(summary)[0]
+        client = SequenceAIClient(
+            json.dumps(_recap_payload(summary, drop=missing)),
+            AIHTTPError(status=504, host="example.test", model="m"),
+        )
+
+        take = AISummaryService(_config(), client).generate_recap(summary)
+
+        assert isinstance(take, AISummaryUnavailable)
+        assert take.reason == "HTTP 504 (model m at example.test)"
+        assert len(client.requests) == 2
 
     def test_an_unknown_team_is_ignored_and_does_not_break_the_block(self) -> None:
         summary = make_season_summary()

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.3] - 2026-12-29
+
+### Added - AI summary gateway retry
+- **A transient gateway error now gets one retry.** HTTP 502, 503 or 504 from
+  the provider spends the summary's one retry — the same budget a contract
+  failure spends, never a second one — so a run makes at most two attempts in
+  all three reports and re-sends the identical request. Added after run
+  52555432619 failed the AI section with HTTP 504 while an immediate manual
+  re-run succeeded. Every other HTTP status (including 500 and 410),
+  transport errors, timeouts and truncation still make exactly one call, and
+  a second gateway failure is the ordinary notice naming its status.
+
 ## [3.6.2] - 2026-12-29
 
 ### Changed - AI timeout default
