@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.2] - 2026-12-29
+
+### Changed - AI timeout default
+- **The default socket-read timeout is longer.** `AI_SUMMARY_TIMEOUT` now
+  defaults to `300` (was `120`), because the 2026-12-29 weekly run completed
+  but the AI summary failed with `timed out after 120s` under the old bound,
+  while manual runs after the reply-token bump had taken roughly 40 seconds
+  and just under two minutes. The token budgets, model, `reasoning_effort`
+  handling and retry behaviour are unchanged; a repository variable still
+  overrides the default.
+
 ## [3.6.1] - 2026-12-22
 
 ### Changed - AI reply-token defaults
